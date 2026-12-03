@@ -35,6 +35,31 @@ it('submits only one order when the confirmation receives two clicks before Reac
     expect(state.append).toHaveBeenCalledTimes(1);
   } finally {await act(async()=>resolve?.('order-a'));await act(async()=>root.unmount());host.remove();}
 });
+it('starts interactive without a page-wide fieldset or inert lock',async()=>{
+  const {host,root}=await fixture(false);
+  try {
+    expect(host.querySelector('fieldset')).toBeNull();
+    expect(host.querySelector('[inert]')).toBeNull();
+    expect(host.querySelector('[aria-busy="false"]')).not.toBeNull();
+    const plus=host.querySelector<HTMLButtonElement>('button[aria-label="百頁 加一"]')!;
+    await act(async()=>plus.click());
+    expect(host.querySelector<HTMLInputElement>('input[aria-label^="百頁 數量"]')!.value).toBe('6');
+  } finally {await act(async()=>root.unmount());host.remove();}
+});
+it('releases the temporary interaction lock after a failed submission and keeps entered quantities',async()=>{
+  let reject!:(error:Error)=>void;
+  state.append.mockImplementation(()=>new Promise<string>((_,fail)=>{reject=fail;}));
+  const {host,root,confirm}=await fixture();
+  try {
+    await act(async()=>confirm.click());
+    expect(host.querySelector('[inert]')).not.toBeNull();
+    await act(async()=>reject(new Error('Test save failure')));
+    expect(host.querySelector('[inert]')).toBeNull();
+    expect(host.textContent).toContain('Test save failure');
+    await act(async()=>host.querySelector<HTMLButtonElement>('button[aria-label="百頁 加一"]')!.click());
+    expect(host.querySelector<HTMLInputElement>('input[aria-label^="百頁 數量"]')!.value).toBe('6');
+  } finally {await act(async()=>root.unmount());host.remove();}
+});
 it('refuses an old confirmation after the account changes before React replaces the screen',async()=>{
   state.append.mockResolvedValue('wrong-owner-order');
   const {host,root,confirm}=await fixture();
@@ -68,7 +93,7 @@ it('does not clear a newer draft for the same account after the original screen 
   const {host,root,confirm}=await fixture();
   try {
     await act(async()=>confirm.click());
-    expect(host.querySelector('fieldset')!.disabled).toBe(true);
+    expect(host.querySelector('[aria-busy="true"]')!.hasAttribute('inert')).toBe(true);
     await act(async()=>root.unmount());
     const newer={cart:{s01:77},newOrderDateYmd:'2026-12-04'};
     saveWorkDraft(WORK_DRAFT_IDS.procurement,newer);

@@ -903,11 +903,9 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
   }
 
   return (
-    <fieldset
-      disabled={checkoutBusy}
-      onClickCapture={(event) => {
-        if (checkoutInFlightRef.current) { event.preventDefault(); event.stopPropagation(); }
-      }}
+    <div
+      aria-busy={checkoutBusy}
+      inert={checkoutBusy}
       className={cn(
         'min-w-0 border-0 p-0 space-y-3 max-w-3xl mx-auto lg:max-w-none',
         'pb-[6.75rem] lg:pb-[4.5rem]'
@@ -1826,6 +1824,6 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
           </div>
         </div>
       )}
-    </fieldset>
+    </div>
   );
 });
