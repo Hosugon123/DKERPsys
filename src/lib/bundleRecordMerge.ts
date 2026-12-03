@@ -28,6 +28,7 @@ export type OrderLikeForMerge = {
   procurementDeductionBasisOrderId?: string;
   procurementDeductionBasisOrderIds?: string[];
   procurementDeductionAppliedQtyByBasisOrderId?: Record<string, Record<string, number>>;
+  procurementAdditiveCarryBasisOrderIds?: string[];
 };
 
 export const MULTI_DEVICE_RECORD_MERGE_KEYS = [
@@ -217,17 +218,19 @@ function mergedDeductionFields(
   b: OrderLikeForMerge,
 ): Pick<
   OrderLikeForMerge,
-  'procurementDeductionBasisOrderId' | 'procurementDeductionBasisOrderIds' | 'procurementDeductionAppliedQtyByBasisOrderId'
+  'procurementDeductionBasisOrderId' | 'procurementDeductionBasisOrderIds' | 'procurementDeductionAppliedQtyByBasisOrderId' | 'procurementAdditiveCarryBasisOrderIds'
 > {
   const source = pickDeductionFieldSource(a, b);
   if (!source) return {};
   const basisIds = normalizeDeductionBasisIdsForMerge(source);
   const applied: Record<string, Record<string, number>> = {};
   const candidates = recordUpdatedAtMs(b) >= recordUpdatedAtMs(a) ? [a, b] : [b, a];
+  const additiveIds = source.procurementAdditiveCarryBasisOrderIds ??
+    [...candidates].reverse().find((candidate) => candidate.procurementAdditiveCarryBasisOrderIds !== undefined)?.procurementAdditiveCarryBasisOrderIds;
   for (const basisId of basisIds) {
     for (const candidate of candidates) {
       const qtyByProduct = candidate.procurementDeductionAppliedQtyByBasisOrderId?.[basisId];
-      if (qtyByProduct && Object.keys(qtyByProduct).length > 0) {
+      if (qtyByProduct !== undefined) {
         applied[basisId] = { ...qtyByProduct };
       }
     }
@@ -236,6 +239,7 @@ function mergedDeductionFields(
     procurementDeductionBasisOrderId: basisIds[0] ?? '',
     procurementDeductionBasisOrderIds: basisIds,
     procurementDeductionAppliedQtyByBasisOrderId: applied,
+    procurementAdditiveCarryBasisOrderIds: additiveIds?.filter((id) => basisIds.includes(id)),
   };
 }
 

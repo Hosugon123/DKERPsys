@@ -6,7 +6,7 @@ import { getDataScopeContext, HQ_SCOPE_ID, resolveFranchiseeRetailOwnerUserId, f
 import { listSystemUsers } from './systemUsersStorage';
 import { getStoreCode3, normalizeStoreCode3Digits } from './storeCodeStorage';
 import { getSessionActorDisplayName, resolveUserDisplayNameById } from './sessionActorDisplayName';
-import { getSupplyItem, isConsumableItem, isFranchiseeSelfSuppliedItem } from './supplyCatalog';
+import { getSupplyItem, isConsumableItem, isFranchiseeSelfSuppliedItem, procurementCheckoutUnitPrice } from './supplyCatalog';
 import { initialFranchiseeStoreLabelForOrder } from './orderStoreLabel';
 import { purgeStallDayRecordsForDeletedOrder } from './orderStallRecordCleanup';
 import { setLocalStorageItemWithQuotaRecovery } from './localStorageGuard';
@@ -97,6 +97,7 @@ export type OrderHistoryEntry = {
   procurementDeductionBasisOrderIds?: string[];
   /** 每張扣餘基準單實際扣掉的品項數量；事後扣餘會用它還原昨剩餘帶出。 */
   procurementDeductionAppliedQtyByBasisOrderId?: Record<string, Record<string, number>>;
+  procurementAdditiveCarryBasisOrderIds?: string[];
 };
 
 const STORAGE_KEY = 'dongshan_order_history_v1';
@@ -170,6 +171,7 @@ export type FranchiseManagementOrder = {
   procurementDeductionBasisOrderId?: string;
   procurementDeductionBasisOrderIds?: string[];
   procurementDeductionAppliedQtyByBasisOrderId?: Record<string, Record<string, number>>;
+  procurementAdditiveCarryBasisOrderIds?: string[];
 };
 
 export function normalizeProcurementDeductionBasisOrderIds(input: {
@@ -637,6 +639,7 @@ function franchiseMgmtToHistoryEntry(m: FranchiseManagementOrder): OrderHistoryE
     stallCountSnapshot: m.stallCountSnapshot,
     procurementDeductionBasisOrderId: m.procurementDeductionBasisOrderId,
     procurementDeductionBasisOrderIds: m.procurementDeductionBasisOrderIds,
+    procurementAdditiveCarryBasisOrderIds: m.procurementAdditiveCarryBasisOrderIds,
     procurementDeductionAppliedQtyByBasisOrderId: m.procurementDeductionAppliedQtyByBasisOrderId,
   };
 }
@@ -838,6 +841,7 @@ function appendFranchiseManagementOrderInternal(params: {
   procurementDeductionBasisOrderId?: string;
   procurementDeductionBasisOrderIds?: string[];
   procurementDeductionAppliedQtyByBasisOrderId?: Record<string, Record<string, number>>;
+  procurementAdditiveCarryBasisOrderIds?: string[];
 }): string {
   const {
     lines,
@@ -853,6 +857,7 @@ function appendFranchiseManagementOrderInternal(params: {
   const now = new Date().toISOString();
   const who = persistableActorDisplayName();
   const entry: FranchiseManagementOrder = {
+    procurementAdditiveCarryBasisOrderIds: params.procurementAdditiveCarryBasisOrderIds,
     id: newOrderId(),
     createdAt: now,
     orderDateYmd: normalizeOrderDateYmdInput(orderDateYmd),
@@ -949,6 +954,7 @@ export function updateProcurementDeductionBasisOrderLinesInEitherStore(
   basisOrderId: string | string[],
   nextLines?: OrderHistoryLine[],
   appliedQtyByBasisOrderId?: Record<string, Record<string, number>>,
+  additiveBasisIds?: string[],
 ): ApplyProcurementDeductionBasisResult {
   const basisIds = Array.isArray(basisOrderId)
     ? normalizeProcurementDeductionBasisOrderIds({ procurementDeductionBasisOrderIds: basisOrderId })
@@ -965,12 +971,18 @@ export function updateProcurementDeductionBasisOrderLinesInEitherStore(
   if (rows.some((row) => orderHasStallCountCompleted(row))) {
     return { ok: false, reason: 'stall_count_locked' };
   }
-  if (rows.some((row) => normalizeProcurementDeductionBasisOrderIds(row).length > 0)) {
+  if (rows.some((row) => {
+    const existing = normalizeProcurementDeductionBasisOrderIds(row);
+    return existing.length > 0 && basisIds.every((basisId) => existing.includes(basisId));
+  })) {
     return { ok: false, reason: 'already_has_basis' };
   }
 
   const totals = nextLines ? aggregateOrderLinesForSave(nextLines) : null;
-  if (nextLines && totals && totals.lines.length === 0) {
+  const hasCarry = Object.values(appliedQtyByBasisOrderId ?? {}).some(
+    (quantities) => Object.values(quantities).some((qty) => Number(qty) > 0),
+  );
+  if (nextLines && totals && totals.lines.length === 0 && !hasCarry) {
     return { ok: false, reason: 'empty_after_deduction' };
   }
 
@@ -997,6 +1009,9 @@ export function updateProcurementDeductionBasisOrderLinesInEitherStore(
     procurementDeductionBasisOrderId: basisIds[0],
     procurementDeductionBasisOrderIds: basisIds,
     procurementDeductionAppliedQtyByBasisOrderId: appliedQtyByBasisOrderId,
+    procurementAdditiveCarryBasisOrderIds: Array.from(new Set([
+      ...(row.procurementAdditiveCarryBasisOrderIds ?? []), ...(additiveBasisIds ?? []),
+    ])),
     updatedAt: now,
     ...(who ? { lastUpdatedByName: who } : {}),
   });
@@ -1032,12 +1047,24 @@ export function removeProcurementDeductionBasisOrderIdInEitherStore(
   const who = persistableActorDisplayName();
   const patch = <T extends FranchiseManagementOrder | OrderHistoryEntry>(row: T): T => {
     const applied = { ...(row.procurementDeductionAppliedQtyByBasisOrderId ?? {}) };
-    const rowRestored = applied[target] ?? restoredQty;
+    const rowRestored = row.procurementAdditiveCarryBasisOrderIds?.includes(target)
+      ? {} : applied[target] ?? restoredQty;
     delete applied[target];
     const nextLines = row.lines.map((line) => ({
       ...line,
       qty: roundProcurementQty(Number(line.qty) + (rowRestored[line.productId] ?? 0)),
     }));
+    // A carry-only product has no procurement row; detaching must still restore its quantity.
+    const basis = readMergedOrderByIdFromStores(target);
+    for (const [productId, qty] of Object.entries(rowRestored)) {
+      if (qty <= 0 || nextLines.some((line) => line.productId === productId)) continue;
+      const original = basis?.lines.find((line) => line.productId === productId);
+      const owner = franchiseeOwnerUserIdFromScopeId(row.scopeId);
+      const item = getSupplyItem(productId, owner ? 'franchisee' : 'headquarter', owner ?? undefined);
+      if (item) nextLines.push({ productId, name: item.name, unit: item.pieceUnit, unitPrice: procurementCheckoutUnitPrice(item, owner ? 'franchisee' : 'admin'), qty });
+      else if (original) nextLines.push({ ...original, qty });
+      else throw new Error('找不到剩餘品項的資料，已停止抽離，請先確認商品資料。');
+    }
     const totals = aggregateOrderLinesForSave(nextLines);
     return {
       ...row,
@@ -1051,6 +1078,7 @@ export function removeProcurementDeductionBasisOrderIdInEitherStore(
           : 0,
       procurementDeductionBasisOrderId: nextIds[0] ?? '',
       procurementDeductionBasisOrderIds: nextIds,
+      procurementAdditiveCarryBasisOrderIds: row.procurementAdditiveCarryBasisOrderIds?.filter((id) => id !== target),
       procurementDeductionAppliedQtyByBasisOrderId: applied,
       updatedAt: now,
       ...(who ? { lastUpdatedByName: who } : {}),
@@ -1479,6 +1507,7 @@ export function appendProcurementOrderEntry(params: {
   procurementDeductionBasisOrderId?: string;
   procurementDeductionBasisOrderIds?: string[];
   procurementDeductionAppliedQtyByBasisOrderId?: Record<string, Record<string, number>>;
+  procurementAdditiveCarryBasisOrderIds?: string[];
 }): string {
   const {
     lines,
@@ -1498,6 +1527,7 @@ export function appendProcurementOrderEntry(params: {
     (actorRole === 'employee' && ctx.scopeId === HQ_SCOPE_ID);
   if (isHqDirectProcurement) {
     return appendFranchiseManagementOrderInternal({
+      procurementAdditiveCarryBasisOrderIds: params.procurementAdditiveCarryBasisOrderIds,
       lines,
       totalAmount,
       payableAmount: payableAmount ?? totalAmount,
@@ -1518,6 +1548,7 @@ export function appendProcurementOrderEntry(params: {
   const now = new Date().toISOString();
   const who = persistableActorDisplayName();
   const entry: OrderHistoryEntry = {
+    procurementAdditiveCarryBasisOrderIds: params.procurementAdditiveCarryBasisOrderIds,
     id: newOrderId(),
     createdAt: now,
     orderDateYmd: bookYmd,

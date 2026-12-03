@@ -648,6 +648,14 @@ function applyOrderLineAliasesToDaySnapshot(snap: DaySnapshot, o: OrderHistoryEn
  * 批貨「扣盤點剩」用：與帳上售出（凍結快照）一致，再扣掉已針對此參考單送出的扣庫量。
  * 即時銷售紀錄若有填剩餘且較小，則以即時為準（反映後續扣庫）。
  */
+function procurementCarryProductIds(order: OrderHistoryEntry | null): Set<string> {
+  return new Set([
+    ...getAllSupplyItems().map((item) => item.id),
+    ...(order?.lines ?? []).map((line) => line.productId),
+    ...Object.values(order?.procurementDeductionAppliedQtyByBasisOrderId ?? {}).flatMap(Object.keys),
+  ]);
+}
+
 export function loadBasisOrderRemainForProcurementDeduction(
   orderId: string,
   opts?: { excludeOrderId?: string },
@@ -664,15 +672,15 @@ export function loadBasisOrderRemainForProcurementDeduction(
   const deducted = totalRemainDeductedAgainstBasisOrder(orderId, opts?.excludeOrderId);
   const hasSnapshot = orderHasUsableStallCountSnapshot(basisOrder);
   const lines: DaySnapshot['lines'] = { ...live.lines };
-  for (const it of getAllSupplyItems()) {
-    const liveLine = live.lines[it.id] ?? { out: '', remain: '' };
-    const frozenLine = resolveFrozenLineForItem(frozen, it.id);
+  for (const productId of procurementCarryProductIds(basisOrder)) {
+    const liveLine = live.lines[productId] ?? { out: '', remain: '' };
+    const frozenLine = resolveFrozenLineForItem(frozen, productId);
     const liveRemainRaw = liveLine.remain ?? '';
     const liveR = isStallRemainEntryValid(liveRemainRaw)
       ? roundProcurementQty(num(liveRemainRaw))
       : 0;
     const poolRemain = roundProcurementQty(
-      Math.max(0, frozenRemainQtyForItem(frozen, it.id) - (deducted[it.id] ?? 0)),
+      Math.max(0, frozenRemainQtyForItem(frozen, productId) - (deducted[productId] ?? 0)),
     );
 
     let effective = poolRemain;
@@ -684,8 +692,8 @@ export function loadBasisOrderRemainForProcurementDeduction(
       effective = poolRemain;
     }
 
-    lines[it.id] = {
-      ...(lines[it.id] ?? liveLine),
+    lines[productId] = {
+      ...(lines[productId] ?? liveLine),
       out: frozenLine.out || liveLine.out || '',
       remain: String(effective),
     };
@@ -731,6 +739,23 @@ export function buildProcurementRemainDeductionsFromLines(
   return out;
 }
 
+/** Selecting a source carries all its available stock, including products with no new procurement. */
+export function buildFullProcurementCarryFromOrder(
+  basisOrderId: string,
+  opts?: { excludeOrderId?: string },
+): Record<string, number> {
+  const basis = loadBasisOrderRemainForProcurementDeduction(basisOrderId, opts);
+  const carry: Record<string, number> = {};
+  const order = findOrderByIdInStores(basisOrderId);
+  for (const productId of procurementCarryProductIds(order)) {
+    const item = getSupplyItem(productId);
+    if (item && isConsumableItem(item)) continue;
+    const qty = frozenRemainQtyForItem(basis, productId);
+    if (qty > 0) carry[productId] = qty;
+  }
+  return carry;
+}
+
 function totalRemainDeductedAgainstBasisOrder(
   basisOrderId: string,
   excludeOrderId?: string,
@@ -739,8 +764,8 @@ function totalRemainDeductedAgainstBasisOrder(
   const basisScope = basisOrder ? resolveOrderStallStorageScopeId(basisOrder) : '';
   const frozen = loadStallSalesDisplayFromBasisOrder(basisOrderId);
   const pool: Record<string, number> = {};
-  for (const it of getAllSupplyItems()) {
-    pool[it.id] = frozenRemainQtyForItem(frozen, it.id);
+  for (const productId of procurementCarryProductIds(basisOrder)) {
+    pool[productId] = frozenRemainQtyForItem(frozen, productId);
   }
   const basisCompletedAt = String(basisOrder?.stallCountCompletedAt ?? '').trim();
   const orders = listAllMergedOrdersFromStores()
@@ -760,7 +785,7 @@ function totalRemainDeductedAgainstBasisOrder(
   const deducted: Record<string, number> = {};
   for (const o of orders) {
     const appliedForTarget = o.procurementDeductionAppliedQtyByBasisOrderId?.[basisOrderId.trim()];
-    if (appliedForTarget && Object.keys(appliedForTarget).length > 0) {
+    if (appliedForTarget !== undefined) {
       for (const [productId, rawQty] of Object.entries(appliedForTarget)) {
         const qty = roundProcurementQty(Number(rawQty) || 0);
         if (qty <= 0) continue;

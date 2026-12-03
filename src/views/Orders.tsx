@@ -16,6 +16,9 @@ import {
 } from '../components/DashboardPeriodPicker';
 import { cn } from '../lib/utils';
 import { installPwaReceiptPrinting } from '../lib/pwaReceiptPrint';
+import { eligibleProcurementCarrySource } from '../lib/procurementCarryPolicy';
+import { resolveOrderStallStorageScopeId } from '../lib/scopedStallDateKey';
+import { buildFullProcurementCarryFromOrder } from '../lib/stallInventoryStorage';
 import {
   formatSlashYmdWithWeekdayFromYmd,
   formatSlashDateTimeWithWeekdayFromIso,
@@ -155,7 +158,10 @@ type OpenStoreOrderPrintSlip = {
   lines: OrderPrintSlipLine[];
 };
 
-export function orderDetailQtyColumnLabels(hasDeductionBasis: boolean, stallLocked: boolean) {
+export function orderDetailQtyColumnLabels(hasDeductionBasis: boolean, stallLocked: boolean, additiveCarry = false) {
+  if (additiveCarry) return {
+    procurementQty: '工廠補貨量', carryRemain: '帶入剩餘', bringOut: stallLocked ? '盤點帶出量' : '總帶出數量',
+  };
   return {
     procurementQty: hasDeductionBasis ? '扣後叫貨' : '叫貨數量',
     carryRemain: hasDeductionBasis ? '已扣剩餘' : '昨剩餘帶出',
@@ -1255,10 +1261,17 @@ function plannedEstimatedRetailFromOrder(
   getCarrySnap: (order: RawOrder) => CarrySnapForOrderDetail,
 ): number | null {
   if (stall.retailEstAndRemain != null) return stall.retailEstAndRemain.estTotal;
-  const lines = raw.lines;
-  if (!lines?.length) return null;
+  const lines = [...raw.lines];
   const stallSnap = mergeOrderStallSnapshot(raw);
   const carrySnap = getCarrySnap(raw);
+  const orderedIds = new Set(lines.map((line) => line.productId));
+  for (const [productId, carry] of Object.entries(carrySnap?.lines ?? {})) {
+    if (num(carry.remain) <= 0 || orderedIds.has(productId)) continue;
+    const item = getSupplyItem(productId, retailView);
+    if (item && !isConsumableItem(item)) {
+      lines.push({ productId, name: item.name, unit: item.pieceUnit, unitPrice: 0, qty: 0 });
+    }
+  }
   let total = 0;
   let any = false;
   for (const line of lines) {
@@ -2013,7 +2026,7 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
     startTransition(() => {
       setMgmtOrders(mgmt);
       setHistoryOrders(hist);
-      setBasisOrdersList(basisOrders.filter((o) => orderMatchesProcurementSoldReferenceScope(o)));
+      setBasisOrdersList(basisOrders);
     });
   }, [userRole]);
 
@@ -2310,13 +2323,11 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
   const postDeductBasisOptionsForOrder = useCallback(
     (raw: RawOrder | null | undefined) => {
       if (!raw) return [];
-      const createdAt = String(raw.createdAt ?? '');
+      const existingIds = normalizeProcurementDeductionBasisOrderIds(raw);
       return basisOrdersList.filter((o) => {
-        if (o.id === raw.id) return false;
-        if (createdAt && String(o.stallCountCompletedAt ?? '').localeCompare(createdAt) > 0) {
-          return false;
-        }
-        return true;
+        return !existingIds.includes(o.id) &&
+          eligibleProcurementCarrySource(o, resolveOrderStallStorageScopeId(raw), effectiveOrderDateYmd(raw), raw.id) &&
+          Object.keys(buildFullProcurementCarryFromOrder(o.id)).length > 0;
       });
     },
     [basisOrdersList],
@@ -2329,8 +2340,7 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
       !raw ||
       !canEditOrderInList(raw, userRole) ||
       raw.status === '已取消' ||
-      orderHasStallCountCompleted(raw) ||
-      normalizeProcurementDeductionBasisOrderIds(raw).length > 0
+      orderHasStallCountCompleted(raw)
     ) {
       return;
     }
@@ -2753,7 +2763,8 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
   const postDeductModalOrder = postDeductModal
     ? rawList.find((o) => o.id === postDeductModal.id) ?? null
     : null;
-  const postDeductBasisOptions = postDeductBasisOptionsForOrder(postDeductModalOrder);
+  const postDeductBasisOptions = useMemo(() => postDeductBasisOptionsForOrder(postDeductModalOrder),
+    [postDeductBasisOptionsForOrder, postDeductModalOrder]);
 
   const pickingDockSummary = useMemo(() => {
     if (!pickingOrderId) return null;
@@ -2988,13 +2999,13 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
           const orderLineCount = order.itemLines.reduce((s, l) => s + l.qty, 0);
           const orderEditLocked = isPickingThis || isPriceAdjustThis;
           const stallLocked = raw ? orderHasStallCountCompleted(raw) : false;
-          const qtyColumnLabels = orderDetailQtyColumnLabels(deductionBasisIds.length > 0, stallLocked);
+          const qtyColumnLabels = orderDetailQtyColumnLabels(deductionBasisIds.length > 0, stallLocked,
+            Boolean(raw?.procurementAdditiveCarryBasisOrderIds?.length));
           const canApplyPostDeduct =
             Boolean(raw) &&
             canEdit &&
             !stallLocked &&
-            order.status !== '已取消' &&
-            deductionBasisIds.length === 0;
+            order.status !== '已取消';
 
           return (
             <div
@@ -3179,7 +3190,7 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
                                   onClick={(e) => openPostDeductDialog(e, order.id)}
                                   className="inline-flex min-h-9 w-full items-center justify-center rounded-lg border border-emerald-600/50 bg-emerald-600/15 px-2 text-sm font-semibold text-emerald-100 transition-colors hover:bg-emerald-600/25 hover:border-emerald-500/60 disabled:cursor-not-allowed disabled:opacity-40"
                                 >
-                                  事後扣昨日剩餘
+                                  帶入／追加剩餘
                                 </button>
                               )}
                               {!isPickingThis &&
@@ -3187,7 +3198,7 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
                                 deductionBasisIds.length > 0 && (
                                   <div className="col-span-2 sm:col-span-full rounded-lg border border-emerald-700/40 bg-emerald-950/30 p-2">
                                     <p className="mb-1 text-xs font-medium text-emerald-300/90">
-                                      已扣前次剩餘：{deductionBasisIds.length} 張
+                                      已帶入前次剩餘：{deductionBasisIds.length} 張
                                     </p>
                                     <p className="mb-2 text-[0.6875rem] leading-snug text-emerald-200/75">
                                       扣後叫貨＝實際需補貨量；原訂帶出量＝扣後叫貨＋已扣剩餘。
@@ -3804,15 +3815,15 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
             onMouseDown={(e) => e.stopPropagation()}
           >
             <h3 id="post-deduct-dialog-title" className="text-lg font-semibold text-[#f5f2ed]">
-              事後扣除昨日剩餘
+              帶入／追加前次剩餘
             </h3>
             <p className="mt-3 text-sm text-zinc-400 leading-relaxed">
               訂單 <span className="font-mono text-zinc-300">{postDeductModalOrder.id}</span>{' '}
-              會補上扣餘基準，並從所選盤點訂單的剩餘量扣掉本次叫貨量。已完成攤上盤點的訂單不能再修改。
+              工廠補貨量維持不變。已完成攤上盤點的訂單不能再修改。
             </p>
 
             <p className="mt-5 block text-sm font-medium text-zinc-300">
-              要扣除剩餘的前次盤點訂單
+              可帶入的前次盤點訂單
             </p>
             <div className="mt-2 max-h-64 overflow-y-auto rounded-lg border border-zinc-700 bg-zinc-950">
               {postDeductBasisOptions.length === 0 ? (
@@ -3876,7 +3887,7 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
                 disabled={postDeductSaving || postDeductBasisOptions.length === 0 || postDeductBasisIds.length === 0}
                 className="px-4 py-2.5 rounded-lg bg-amber-600 text-zinc-950 text-sm font-semibold hover:bg-amber-500 disabled:cursor-not-allowed disabled:opacity-50"
               >
-                {postDeductSaving ? '套用中…' : '確認扣除剩餘'}
+                {postDeductSaving ? '套用中…' : '確認帶入剩餘'}
               </button>
             </div>
           </div>

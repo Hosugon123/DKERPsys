@@ -110,8 +110,8 @@ describe('order deduction API stall out sync', () => {
     });
 
     expect(applied).toEqual({ ok: true });
-    expect(readMergedOrderByIdFromStores(CHILD_ORDER_ID)?.lines[0]?.qty).toBe(80);
-    expect(Number(loadDay(CHILD_YMD, 'scope:hq').lines[PRODUCT_ID]?.out)).toBe(100);
+    expect(readMergedOrderByIdFromStores(CHILD_ORDER_ID)?.lines[0]?.qty).toBe(100);
+    expect(Number(loadDay(CHILD_YMD, 'scope:hq').lines[PRODUCT_ID]?.out)).toBe(120);
 
     const removed = await orders.removeProcurementDeductionBasisFromOrder({
       orderId: CHILD_ORDER_ID,
@@ -123,7 +123,7 @@ describe('order deduction API stall out sync', () => {
     expect(Number(loadDay(CHILD_YMD, 'scope:hq').lines[PRODUCT_ID]?.out)).toBe(100);
   });
 
-  it('limits append-time deductions across multiple basis orders to the submitted quantity', async () => {
+  it('carries all available remain from each selected basis independently of procurement quantity', async () => {
     const { orders } = await import('./apiService');
     const { loadDay } = await import('../lib/stallInventoryStorage');
     const { readMergedOrderByIdFromStores } = await import('../lib/orderHistoryStorage');
@@ -166,13 +166,13 @@ describe('order deduction API stall out sync', () => {
 
     expect(child?.procurementDeductionAppliedQtyByBasisOrderId).toEqual({
       [BASIS_ORDER_ID]: { [PRODUCT_ID]: 8 },
-      [BASIS_ORDER_ID_2]: { [PRODUCT_ID]: 2 },
+      [BASIS_ORDER_ID_2]: { [PRODUCT_ID]: 8 },
     });
     expect(Number(loadDay(BASIS_YMD, 'scope:hq').lines[PRODUCT_ID]?.remain)).toBe(0);
-    expect(Number(loadDay(BASIS_YMD_2, 'scope:hq').lines[PRODUCT_ID]?.remain)).toBe(6);
+    expect(Number(loadDay(BASIS_YMD_2, 'scope:hq').lines[PRODUCT_ID]?.remain)).toBe(0);
   });
 
-  it('append-time deduction can persist carry greater than the deducted order quantity when frontend supplies it', async () => {
+  it('uses the full source remain rather than a partial frontend deduction estimate', async () => {
     const { orders } = await import('./apiService');
     const {
       loadDay,
@@ -195,15 +195,15 @@ describe('order deduction API stall out sync', () => {
 
     expect(child?.lines[0]?.qty).toBe(4);
     expect(child?.procurementDeductionAppliedQtyByBasisOrderId).toEqual({
-      [BASIS_ORDER_ID]: { [PRODUCT_ID]: 6 },
+      [BASIS_ORDER_ID]: { [PRODUCT_ID]: 20 },
     });
-    expect(Number(loadDay(BASIS_YMD, 'scope:hq').lines[PRODUCT_ID]?.remain)).toBe(14);
-    expect(Number(loadRemainSnapshotForOrderManagementDisplay(child!).lines[PRODUCT_ID]?.remain)).toBe(6);
+    expect(Number(loadDay(BASIS_YMD, 'scope:hq').lines[PRODUCT_ID]?.remain)).toBe(0);
+    expect(Number(loadRemainSnapshotForOrderManagementDisplay(child!).lines[PRODUCT_ID]?.remain)).toBe(20);
 
     const implanted = recomputeStallOutForStallYmdAndOrder(CHILD_YMD, orderId, undefined, {
       clearRemain: true,
       persist: false,
     });
-    expect(Number(implanted.lines[PRODUCT_ID]?.out)).toBe(10);
+    expect(Number(implanted.lines[PRODUCT_ID]?.out)).toBe(24);
   });
 });

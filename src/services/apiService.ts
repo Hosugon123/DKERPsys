@@ -40,9 +40,9 @@ import { reportUserError } from '../lib/userErrorReport';
 import * as systemUsers from '../lib/systemUsersStorage';
 import { getStoreCode3, setStoreCode3 } from '../lib/storeCodeStorage';
 import * as dataArchive from '../lib/dataArchiveStorage';
-import { roundProcurementQty } from '../lib/stallMath';
 import { RemoteWritePendingError } from '../lib/remoteWritePendingError';
 import { getDataScopeContext } from '../lib/dataScope';
+import { eligibleProcurementCarrySource } from '../lib/procurementCarryPolicy';
 
 function writeActorKey(): string {
   const { userId, role, scopeId } = getDataScopeContext();
@@ -234,10 +234,6 @@ function restoreBasisRemainDeduction(
   return true;
 }
 
-function orderLinesForRemainDeduction(lines: Array<Pick<orderHistory.OrderHistoryLine, 'productId' | 'qty'> & { name?: string }>) {
-  return lines.map((l) => ({ productId: l.productId, name: l.name, qty: l.qty }));
-}
-
 export const orders = {
   async loadOrderHistory(): Promise<orderHistory.OrderHistoryEntry[]> {
     return withRemoteStorageRead(() => orderHistory.loadOrderHistory());
@@ -327,39 +323,31 @@ export const orders = {
         procurementDeductionBasisOrderId: params.procurementDeductionBasisOrderId,
         procurementDeductionBasisOrderIds: params.procurementDeductionBasisOrderIds,
       });
-      const totalDeductByProductId: Record<string, number> = {};
       const appliedQtyByBasisOrderId: Record<string, Record<string, number>> = {};
-      const explicitApplied = params.procurementDeductionAppliedQtyByBasisOrderId ?? {};
       for (const basisOrderId of basisOrderIds) {
-        if (!getBasisDeductionContext(basisOrderId)) continue;
-        const explicitForBasis = explicitApplied[basisOrderId];
-        const remainingLines = explicitForBasis
-          ? Object.entries(explicitForBasis).map(([productId, qty]) => ({
-              productId,
-              qty,
-            }))
-          : params.lines.map((l) => ({
-              ...l,
-              qty: Math.max(0, roundProcurementQty(Number(l.qty) - (totalDeductByProductId[l.productId] ?? 0))),
-            }));
-        const toDeduct = stallInventory.buildProcurementRemainDeductionsFromLines(
-          basisOrderId,
-          orderLinesForRemainDeduction(remainingLines),
-        );
+        const basisContext = getBasisDeductionContext(basisOrderId);
+        const basisOrder = orderHistory.readMergedOrderByIdFromStores(basisOrderId);
+        if (!basisContext || !basisOrder || !eligibleProcurementCarrySource(
+          basisOrder as orderHistory.OrderHistoryEntry, getDataScopeContext().scopeId, params.orderDateYmd,
+        )) {
+          throw new Error('剩餘來源不存在或不屬於本店，請重新選擇來源訂單。');
+        }
+        const toDeduct = stallInventory.buildFullProcurementCarryFromOrder(basisOrderId);
+        if (Object.keys(toDeduct).length === 0) throw new Error('來源訂單已無可帶入的剩餘，請重新選擇。');
+        appliedQtyByBasisOrderId[basisOrderId] = toDeduct;
         if (Object.keys(toDeduct).length > 0) {
-          appliedQtyByBasisOrderId[basisOrderId] = toDeduct;
-          for (const [productId, qty] of Object.entries(toDeduct)) {
-            totalDeductByProductId[productId] = roundProcurementQty(
-              (totalDeductByProductId[productId] ?? 0) + qty,
-            );
-          }
           applyBasisRemainDeduction(basisOrderId, toDeduct);
         }
+      }
+      if (!params.lines.some((line) => line.qty > 0) &&
+          !Object.values(appliedQtyByBasisOrderId).some((quantities) => Object.values(quantities).some((qty) => qty > 0))) {
+        throw new Error('沒有需要補貨或可帶入的剩餘數量，請重新確認來源訂單。');
       }
       return orderHistory.appendProcurementOrderEntry({
         ...params,
         procurementDeductionBasisOrderId: basisOrderIds[0] ?? params.procurementDeductionBasisOrderId,
         procurementDeductionBasisOrderIds: basisOrderIds,
+        procurementAdditiveCarryBasisOrderIds: basisOrderIds,
         procurementDeductionAppliedQtyByBasisOrderId:
           Object.keys(appliedQtyByBasisOrderId).length > 0 ? appliedQtyByBasisOrderId : undefined,
       });
@@ -374,49 +362,40 @@ export const orders = {
   > {
     return withUiRemoteStorageWriteNow(() => {
       const orderId = params.orderId.trim();
-      const basisOrderIds = orderHistory.normalizeProcurementDeductionBasisOrderIds({
+      const requestedBasisOrderIds = orderHistory.normalizeProcurementDeductionBasisOrderIds({
         procurementDeductionBasisOrderId: params.basisOrderId,
         procurementDeductionBasisOrderIds: params.basisOrderIds,
       });
-      if (basisOrderIds.length === 0) return { ok: false, reason: 'basis_not_found' };
+      if (requestedBasisOrderIds.length === 0) return { ok: false, reason: 'basis_not_found' };
 
       const order = orderHistory.readMergedOrderByIdFromStores(orderId);
       if (!order) return { ok: false, reason: 'not_found' };
 
-      const totalDeductByProductId: Record<string, number> = {};
+      const existingBasisIds = orderHistory.normalizeProcurementDeductionBasisOrderIds(order);
+      const basisOrderIds = requestedBasisOrderIds.filter((id) => !existingBasisIds.includes(id));
+      if (!basisOrderIds.length) return { ok: false, reason: 'already_has_basis' };
+
       const appliedQtyByBasisOrderId: Record<string, Record<string, number>> = {};
       for (const basisOrderId of basisOrderIds) {
-        if (!getBasisDeductionContext(basisOrderId)) {
+        const basisContext = getBasisDeductionContext(basisOrderId);
+        const basisOrder = orderHistory.readMergedOrderByIdFromStores(basisOrderId);
+        if (!basisContext || !basisOrder || !eligibleProcurementCarrySource(
+          basisOrder as orderHistory.OrderHistoryEntry, resolveOrderStallStorageScopeId(order), orderHistory.effectiveOrderDateYmd(order), orderId,
+        )) {
           return { ok: false, reason: 'basis_not_found' };
         }
-        const remainingLines = order.lines.map((l) => ({
-          productId: l.productId,
-          name: l.name,
-          qty: Math.max(0, Number(l.qty) - (totalDeductByProductId[l.productId] ?? 0)),
-        }));
-        const toDeduct = stallInventory.buildProcurementRemainDeductionsFromLines(
-          basisOrderId,
-          remainingLines,
-          { excludeOrderId: orderId },
-        );
-        if (Object.keys(toDeduct).length === 0) continue;
+        const toDeduct = stallInventory.buildFullProcurementCarryFromOrder(basisOrderId, { excludeOrderId: orderId });
+        if (Object.keys(toDeduct).length === 0) return { ok: false, reason: 'basis_not_found' };
         appliedQtyByBasisOrderId[basisOrderId] = toDeduct;
-        for (const [productId, qty] of Object.entries(toDeduct)) {
-          totalDeductByProductId[productId] = Math.round(((totalDeductByProductId[productId] ?? 0) + qty) * 1000) / 1000;
-        }
       }
-      const nextLines = order.lines.map((line) => {
-        const deduct = Number(totalDeductByProductId[line.productId] ?? 0) || 0;
-        return {
-          ...line,
-          qty: Math.max(0, Math.round((Number(line.qty) - deduct) * 1000) / 1000),
-        };
-      });
+      // Procurement is the confirmed factory quantity; adding a source must not deduct it again.
+      const nextLines = order.lines;
       const patchRes = orderHistory.updateProcurementDeductionBasisOrderLinesInEitherStore(
         orderId,
-        basisOrderIds,
+        [...existingBasisIds, ...basisOrderIds],
         nextLines,
-        appliedQtyByBasisOrderId,
+        { ...order.procurementDeductionAppliedQtyByBasisOrderId, ...appliedQtyByBasisOrderId },
+        basisOrderIds,
       );
       if (!patchRes.ok) return patchRes;
 

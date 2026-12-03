@@ -163,10 +163,15 @@ function procurementSubmitErrorMessage(error: unknown, orderCreated: boolean): s
   return message ? `${fallback}錯誤內容：${message}` : fallback;
 }
 
+import { getDataScopeContext } from '../lib/dataScope';
+import { eligibleProcurementCarrySource } from '../lib/procurementCarryPolicy';
+import { buildFullProcurementCarryFromOrder } from '../lib/stallInventoryStorage';
+
 type ProcurementWorkDraft = {
   cart: Record<string, number>;
   qtyInputDraft: Record<string, string>;
   stallBasisOrderId: string;
+  stallBasisOrderIds?: string[];
   cartDeductedBasisOrderId?: string;
   cartDeductedAppliedQtyByBasisOrderId?: Record<string, Record<string, number>>;
   newOrderDateYmd: string;
@@ -205,9 +210,10 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
     () => ({ ...(restoredProcurement?.qtyInputDraft ?? {}) }),
   );
   /** 欲扣除之帳上剩餘所依據的「已盤點完成」叫貨單（非僅依曆法日） */
-  const [stallBasisOrderId, setStallBasisOrderId] = useState(
-    () => restoredProcurement?.stallBasisOrderId ?? getPreferredProcurementBasisOrderId(),
+  const [stallBasisOrderIds, setStallBasisOrderIds] = useState<string[]>(
+    () => restoredProcurement?.stallBasisOrderIds ?? [restoredProcurement?.stallBasisOrderId ?? getPreferredProcurementBasisOrderId()].filter(Boolean),
   );
+  const stallBasisOrderId = stallBasisOrderIds[0] ?? '';
   const [cartDeductedBasisOrderId, setCartDeductedBasisOrderId] = useState(
     () => restoredProcurement?.cartDeductedBasisOrderId ?? '',
   );
@@ -239,8 +245,9 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
   const procurementCartDirty = useMemo(
     () =>
       Object.values(cart as Record<string, number>).some((q) => Number(q) > 0) ||
-      Object.values(qtyInputDraft as Record<string, string>).some((s) => String(s).trim() !== ''),
-    [cart, qtyInputDraft],
+      Object.values(qtyInputDraft as Record<string, string>).some((s) => String(s).trim() !== '') ||
+      stallBasisOrderIds.length > 0,
+    [cart, qtyInputDraft, stallBasisOrderIds],
   );
   useUnsavedWorkBlock(WORK_DRAFT_IDS.procurement, procurementCartDirty, '批貨下單');
 
@@ -250,6 +257,7 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
       cart,
       qtyInputDraft,
       stallBasisOrderId,
+      stallBasisOrderIds,
       cartDeductedBasisOrderId,
       cartDeductedAppliedQtyByBasisOrderId,
       newOrderDateYmd,
@@ -304,18 +312,10 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
     })();
   }, [stallTick]);
 
-  useEffect(() => {
-    setStallBasisOrderId((prev) => {
-      const orders = basisOrdersList;
-      if (orders.length === 0) return '';
-      if (prev && orders.some((o) => o.id === prev)) return prev;
-      const fromPref = getPreferredProcurementBasisOrderId();
-      if (fromPref && orders.some((o) => o.id === fromPref)) return fromPref;
-      return '';
-    });
-  }, [basisOrdersList]);
-
-  const basisOrders = basisOrdersList;
+  const basisOrders = useMemo(() => basisOrdersList.filter((order) =>
+    eligibleProcurementCarrySource(order, getDataScopeContext().scopeId, newOrderDateYmd) &&
+    Object.keys(buildFullProcurementCarryFromOrder(order.id)).length > 0,
+  ), [basisOrdersList, newOrderDateYmd, stallTick]);
   const selectedBasisOrder = useMemo(
     () => basisOrders.find((o) => o.id === stallBasisOrderId) ?? null,
     [basisOrders, stallBasisOrderId]
@@ -358,14 +358,18 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
   }, [stallTick, catalogItems, stallBasisOrderId, supplyRetailView]);
 
   const carryoverRemainByItem = useMemo(() => {
-    const snap = loadBasisOrderRemainForProcurementDeduction(stallBasisOrderId);
     const m: Record<string, number> = {};
-    for (const item of catalogItems) {
-      const line = snap.lines[item.id] ?? { out: '', remain: '' };
-      m[item.id] = Math.max(0, roundProcurementQty(Number(line.remain) || 0));
+    for (const basisId of stallBasisOrderIds) {
+      const snap = loadBasisOrderRemainForProcurementDeduction(basisId);
+      for (const item of catalogItems) {
+        const line = snap.lines[item.id] ?? { out: '', remain: '' };
+        m[item.id] = roundProcurementQty((m[item.id] ?? 0) + Math.max(0, Number(line.remain) || 0));
+      }
     }
     return m;
-  }, [stallBasisOrderId, catalogItems, stallTick]);
+  }, [stallBasisOrderIds, catalogItems, stallTick]);
+
+  const hasCarryoverStock = catalogItems.some((item) => !isConsumableItem(item) && (carryoverRemainByItem[item.id] ?? 0) > 0);
 
   const weekdaySoldRef = useMemo(
     () =>
@@ -444,15 +448,20 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
   );
   const buildEffectiveCart = useCallback((): Record<string, number> => effectiveCart, [effectiveCart]);
   const resolveCheckoutCart = useCallback(
-    () =>
-      resolveProcurementCheckoutCart(
-        effectiveCart,
-        stallBasisOrderId,
-        cartDeductedBasisOrderId,
-        cartAfterDeductingStallRemainFromOrder,
-      ),
-    [effectiveCart, stallBasisOrderId, cartDeductedBasisOrderId],
+    () => ({ cart: effectiveCart, basisOrderId: stallBasisOrderId }),
+    [effectiveCart, stallBasisOrderId],
   );
+
+  const deductSelectedSources = (base: Record<string, number>) => {
+    let next = base;
+    const applied: Record<string, Record<string, number>> = {};
+    for (const basisId of stallBasisOrderIds) {
+      const deducted = cartAfterDeductingStallRemainFromOrder(next, basisId);
+      Object.assign(applied, buildAppliedDeductionQtyByBasisOrderId(next, deducted, basisId));
+      next = deducted;
+    }
+    return { cart: cartFromFavorite(next), applied };
+  };
 
   const effectiveCartCount = useMemo(() => {
     const values: number[] = Object.values(effectiveCart);
@@ -485,13 +494,12 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
       return;
     }
     const effectiveCart = buildEffectiveCart();
-    const next = cartFromFavorite(
-      cartAfterDeductingStallRemainFromOrder(effectiveCart, stallBasisOrderId),
-    );
-    if (Object.keys(next).length === 0) {
-      setManualBasisDeduceError('扣除剩餘後暫無需補貨。');
-      return;
+    const base = { ...effectiveCart };
+    for (const quantities of Object.values(cartDeductedAppliedQtyByBasisOrderId)) {
+      for (const [id, qty] of Object.entries(quantities)) base[id] = roundProcurementQty((base[id] ?? 0) + qty);
     }
+    const result = deductSelectedSources(base);
+    const next = result.cart;
     if (cartsEqual(next, effectiveCart)) {
       setManualBasisDeduceError('參考單無可扣餘額，或剩餘已大於等於目前叫貨量，數量未變。');
       return;
@@ -499,6 +507,7 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
     setCart(next);
     setQtyInputDraft({});
     setCartDeductedBasisOrderId(stallBasisOrderId.trim());
+    setCartDeductedAppliedQtyByBasisOrderId(result.applied);
     setCheckoutSyncNotice('已依所選盤點單扣除剩餘，購物車目前顯示扣後實際叫貨量。');
   };
 
@@ -529,12 +538,14 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
 
   /** 售完金額：昨日剩餘＋本次叫貨，以零售單價估算（與品項卡「明日預計帶出」一致） */
   const soldOutRetailEstimate = useMemo(() => {
-    return Object.entries(effectiveCart).reduce((total, [id, n]) => {
-      const item = getSupplyItem(id, supplyRetailView);
-      const orderQty = roundProcurementQty(Number(n) || 0);
-      if (!item || orderQty <= 0) return total;
+    const productIds = new Set([...Object.keys(effectiveCart), ...Object.keys(carryoverRemainByItem)]);
+    return Array.from(productIds).reduce((total, id) => {
+      const orderQty = roundProcurementQty(Number(effectiveCart[id]) || 0);
       const remain = carryoverRemainByItem[id] ?? 0;
       const outQty = roundProcurementQty(remain + orderQty);
+      if (outQty <= 0) return total;
+      const item = getSupplyItem(id, supplyRetailView);
+      if (!item) return total;
       return total + estimatedRetailPerPackage(item) * outQty;
     }, 0);
   }, [effectiveCart, carryoverRemainByItem, supplyRetailView]);
@@ -611,22 +622,7 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
 
   const openSubmitConfirm = () => {
     const checkoutCart = resolveCheckoutCart();
-    if (checkoutCart.autoDeducted) {
-      if (Object.keys(checkoutCart.cart).length === 0) {
-        setSubmitError('扣除盤點剩餘後暫無需補貨，請確認數量或清空扣餘基準。');
-        return;
-      }
-      setCart(checkoutCart.cart);
-      setQtyInputDraft({});
-      setCartDeductedBasisOrderId(checkoutCart.basisOrderId);
-      setCartDeductedAppliedQtyByBasisOrderId(
-        buildAppliedDeductionQtyByBasisOrderId(effectiveCart, checkoutCart.cart, checkoutCart.basisOrderId),
-      );
-      setCheckoutSyncNotice('送出前已自動扣除盤點剩餘，請再次確認扣後叫貨量後送出。');
-      setSubmitError('');
-      return;
-    }
-    if (buildLinesFromCart(checkoutCart.cart).length === 0) return;
+    if (buildLinesFromCart(checkoutCart.cart).length === 0 && !hasCarryoverStock) return;
     setSubmitError('');
     setSubmitModalOpen(true);
   };
@@ -634,16 +630,8 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
   const executeCheckout = useCallback(() => {
     if (checkoutBusy) return;
     const checkoutCart = resolveCheckoutCart();
-    if (checkoutCart.autoDeducted) {
-      setCart(checkoutCart.cart);
-      setQtyInputDraft({});
-      setCartDeductedBasisOrderId(checkoutCart.basisOrderId);
-      setCartDeductedAppliedQtyByBasisOrderId(
-        buildAppliedDeductionQtyByBasisOrderId(effectiveCart, checkoutCart.cart, checkoutCart.basisOrderId),
-      );
-    }
     const lines = buildLinesFromCart(checkoutCart.cart);
-    if (lines.length === 0) {
+    if (lines.length === 0 && !hasCarryoverStock) {
       setSubmitModalOpen(false);
       return;
     }
@@ -669,21 +657,7 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
           selfSuppliedCostAmount,
           actorRole: userRole,
           orderDateYmd: newOrderDateYmd,
-          ...(stallBasisOrderId.trim()
-            ? { procurementDeductionBasisOrderId: stallBasisOrderId.trim() }
-            : {}),
-          ...(cartDeductedBasisOrderId.trim() === stallBasisOrderId.trim() &&
-          Object.keys(cartDeductedAppliedQtyByBasisOrderId).length > 0
-            ? { procurementDeductionAppliedQtyByBasisOrderId: cartDeductedAppliedQtyByBasisOrderId }
-            : checkoutCart.autoDeducted
-              ? {
-                  procurementDeductionAppliedQtyByBasisOrderId: buildAppliedDeductionQtyByBasisOrderId(
-                    effectiveCart,
-                    checkoutCart.cart,
-                    checkoutCart.basisOrderId,
-                  ),
-                }
-              : {}),
+          procurementDeductionBasisOrderIds: stallBasisOrderIds,
         }).catch((error: unknown) => {
           if (error instanceof RemoteWritePendingError && typeof error.localResult === 'string') {
             pendingSyncError = error;
@@ -709,6 +683,8 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
         setQtyInputDraft({});
         setCartDeductedBasisOrderId('');
         setCartDeductedAppliedQtyByBasisOrderId({});
+        setStallBasisOrderIds([]);
+        setPreferredProcurementBasisOrderId('');
         setNewOrderDateYmd(ymd(new Date()));
         setSyncProcurementToLedger(false);
         setTimeout(() => setOrderSuccess(false), 3000);
@@ -723,6 +699,8 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
           setQtyInputDraft({});
           setCartDeductedBasisOrderId('');
           setCartDeductedAppliedQtyByBasisOrderId({});
+          setStallBasisOrderIds([]);
+          setPreferredProcurementBasisOrderId('');
           setSyncProcurementToLedger(false);
         }
         setSubmitError(procurementSubmitErrorMessage(error, createdOrderId !== ''));
@@ -736,9 +714,11 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
     newOrderDateYmd,
     resolveCheckoutCart,
     stallBasisOrderId,
+    stallBasisOrderIds,
     cartDeductedBasisOrderId,
     cartDeductedAppliedQtyByBasisOrderId,
     effectiveCart,
+    hasCarryoverStock,
     supplyRetailView,
     userRole,
     syncProcurementToLedger,
@@ -761,13 +741,8 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
       return;
     }
     const base = cartFromFavorite(f.quantities);
-    const next = cartFromFavorite(
-      cartAfterDeductingStallRemainFromOrder(f.quantities, stallBasisOrderId)
-    );
-    if (Object.keys(next).length === 0) {
-      setFavoriteError('扣減後暫無需補貨。');
-      return;
-    }
+    const result = deductSelectedSources(base);
+    const next = result.cart;
     if (cartsEqual(next, base)) {
       setFavoriteError('參考單無可扣餘額，或剩餘已大於等於常用單數量，數量未變。');
       return;
@@ -775,9 +750,7 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
     setCart(next);
     setQtyInputDraft({});
     setCartDeductedBasisOrderId(stallBasisOrderId.trim());
-    setCartDeductedAppliedQtyByBasisOrderId(
-      buildAppliedDeductionQtyByBasisOrderId(base, next, stallBasisOrderId),
-    );
+    setCartDeductedAppliedQtyByBasisOrderId(result.applied);
     setCheckoutSyncNotice('已依所選盤點單扣除剩餘，購物車目前顯示扣後實際叫貨量。');
   };
 
@@ -956,7 +929,7 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
           <div className="flex items-center gap-2 min-w-0">
             <CalendarDays className="shrink-0 text-amber-400" size={20} />
             <div className="min-w-0">
-              <p className="text-sm font-medium text-zinc-200">欲扣除餘貨的訂單</p>
+              <p className="text-sm font-medium text-zinc-200">帶入剩餘訂單（可多選）</p>
             </div>
           </div>
           <div className="w-full sm:max-w-md shrink-0 flex flex-col sm:flex-row sm:items-stretch gap-2">
@@ -966,13 +939,12 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
               </label>
               <select
                 id="stall-basis-order"
-                value={stallBasisOrderId}
+                value=""
                 onChange={(e) => {
                   const v = e.target.value;
-                  setStallBasisOrderId(v);
+                  if (!v) return;
+                  setStallBasisOrderIds((ids) => Array.from(new Set([...ids, v])));
                   setPreferredProcurementBasisOrderId(v);
-                  setCartDeductedBasisOrderId('');
-                  setCartDeductedAppliedQtyByBasisOrderId({});
                   setCheckoutSyncNotice(null);
                 }}
                 disabled={basisOrders.length === 0}
@@ -982,7 +954,7 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
                   <option value="">尚無可選單</option>
                 ) : (
                   <>
-                    <option value="">（不指定，下單不扣盤點剩餘）</option>
+                    <option value="">選擇要加入的剩餘訂單</option>
                     {basisOrders.map((o) => (
                       <option key={o.id} value={o.id}>
                         {formatSlashYmdWithWeekdayFromYmd(effectiveOrderDateYmd(o))} ·
@@ -999,10 +971,8 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
             <button
               type="button"
               onClick={() => {
-                setStallBasisOrderId('');
+                setStallBasisOrderIds([]);
                 setPreferredProcurementBasisOrderId('');
-                setCartDeductedBasisOrderId('');
-                setCartDeductedAppliedQtyByBasisOrderId({});
                 setCheckoutSyncNotice(null);
               }}
               disabled={basisOrders.length === 0 || !stallBasisOrderId}
@@ -1012,6 +982,19 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
             </button>
           </div>
         </div>
+        {stallBasisOrderIds.length > 0 && (
+          <div className="space-y-2 border-t border-zinc-800 pt-2">
+            <p className="text-sm text-amber-300">已選 {stallBasisOrderIds.length} 張剩餘訂單</p>
+            {stallBasisOrderIds.map((id) => (
+              <label key={id} className="flex items-start gap-2 py-1 text-sm text-zinc-300">
+                <input type="checkbox" checked aria-label={`帶入剩餘 ${id}`}
+                  onChange={() => setStallBasisOrderIds((ids) => ids.filter((value) => value !== id))} />
+                <span className="min-w-0 break-all">{basisOrdersList.find((order) => order.id === id)
+                  ? `${formatSlashYmdWithWeekdayFromYmd(effectiveOrderDateYmd(basisOrdersList.find((order) => order.id === id)!))} · ${id}` : id}</span>
+              </label>
+            ))}
+          </div>
+        )}
         {basisOrders.length > 0 && (
           <div className="space-y-2 pt-2 border-t border-zinc-800/80">
             <button
@@ -1654,7 +1637,7 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
               <button
                 type="button"
                 onClick={openSubmitConfirm}
-                disabled={totalCount <= 0 || checkoutBusy}
+                disabled={(totalCount <= 0 && !hasCarryoverStock) || checkoutBusy}
                 className="min-w-0 h-9 lg:h-8 px-3 rounded-lg bg-amber-500 text-zinc-950 text-xs font-bold active:scale-[0.98] inline-flex items-center justify-center gap-1 disabled:opacity-40 disabled:cursor-not-allowed"
                 aria-label="送出訂單"
               >
