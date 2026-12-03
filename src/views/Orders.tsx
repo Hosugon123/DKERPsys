@@ -1929,6 +1929,8 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
   const [postDeductBasisIds, setPostDeductBasisIds] = useState<string[]>([]);
   const [postDeductError, setPostDeductError] = useState<string | null>(null);
   const [postDeductSaving, setPostDeductSaving] = useState(false);
+  const postDeductInFlightRef = useRef(false);
+  const [carryActionError, setCarryActionError] = useState<string | null>(null);
   const [basisOrdersList, setBasisOrdersList] = useState<OrderHistoryEntry[]>([]);
   /** 調整貨量：一次僅編輯一單的叫貨數量（可增可減） */
   const [pickingOrderId, setPickingOrderId] = useState<string | null>(null);
@@ -2410,7 +2412,7 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
   };
 
   const applyPostDeductBasis = () => {
-    if (!postDeductModal || postDeductSaving) return;
+    if (!postDeductModal || postDeductSaving || postDeductInFlightRef.current) return;
     const orderId = postDeductModal.id;
     const basisOrderIds = postDeductBasisIds.map((id) => id.trim()).filter(Boolean);
     if (basisOrderIds.length === 0) {
@@ -2418,6 +2420,7 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
       return;
     }
     setPostDeductSaving(true);
+    postDeductInFlightRef.current = true;
     setPostDeductError(null);
     void (async () => {
       const res = await ordersApi.applyProcurementDeductionBasisAfterSubmit({
@@ -2452,7 +2455,12 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
         default:
           setPostDeductError('找不到此訂單，請重新整理後再試。');
       }
-    })();
+    })().catch((error: unknown) => {
+      setPostDeductError(error instanceof Error ? error.message : '帶入未完成，請確認資料後重試。');
+    }).finally(() => {
+      postDeductInFlightRef.current = false;
+      setPostDeductSaving(false);
+    });
   };
 
   const clearPickingUi = useCallback(() => {
@@ -2814,6 +2822,7 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
         <ListOrdered className="text-amber-500 shrink-0" size={28} />
         訂單管理
       </h2>
+      {carryActionError && <p role="alert" className="border-y border-rose-700 py-3 text-sm text-rose-300">{carryActionError}</p>}
 
       {draftConflict && (
         <div role="alert" className="border-y border-amber-700/60 py-3 text-sm text-amber-200">
@@ -3210,13 +3219,17 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
                                           type="button"
                                           onClick={(e) => {
                                             e.stopPropagation();
+                                            setCarryActionError(null);
                                             void (async () => {
                                               const res = await ordersApi.removeProcurementDeductionBasisFromOrder({
                                                 orderId: order.id,
                                                 basisOrderId: basisId,
                                               });
                                               if (res.ok) await syncOrders();
-                                            })();
+                                              else setCarryActionError('未能抽離：來源或訂單狀態已變更，請重新確認。');
+                                            })().catch((error: unknown) => {
+                                              setCarryActionError(error instanceof Error ? error.message : '抽離未完成，請確認資料後重試。');
+                                            });
                                           }}
                                           disabled={stallLocked || orderEditLocked}
                                           className="inline-flex min-h-7 items-center rounded-md border border-emerald-700/50 bg-emerald-950/40 px-2 text-[0.6875rem] text-emerald-200 hover:bg-emerald-900/40 disabled:cursor-not-allowed disabled:opacity-40"

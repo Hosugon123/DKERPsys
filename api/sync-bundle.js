@@ -2,6 +2,7 @@ import { createClient } from 'redis';
 import { randomUUID } from 'node:crypto';
 import { decodeSyncRequest, encodeSyncResponse, SYNC_ENCODING } from '../server/syncTransport.js';
 import { compareAndSetBundle } from '../server/redisBundleStore.js';
+import { findCarryOverallocation } from '../server/procurementCarryGuard.js';
 
 const KV_KEY = 'dongshan:data-bundle:v1';
 const REDIS_ENV_KEY = 'REDIS_URL';
@@ -360,6 +361,15 @@ export default async function handler(req, res) {
         storedBundle.keys.dongshan_data_archives_v1 = cloudBundle.keys.dongshan_data_archives_v1;
       }
 
+      stage = 'carry_allocation_validation';
+      const carryConflict = findCarryOverallocation(storedBundle, cloudBundle);
+      if (carryConflict) {
+        statusCode = 422;
+        if (carryConflict.kind === 'duplicate_submission') return res.status(422).json({ ok: false, error: 'procurement_submission_conflict', requestId,
+          message: '同一份叫貨草稿出現多張訂單，已停止雲端寫入。請保留本機資料並核對原訂單，不要再次送單。' });
+        return res.status(422).json({ ok: false, error: 'carry_allocation_conflict', requestId,
+          message: `剩餘來源 ${carryConflict.basisId} 的品項 ${carryConflict.productId} 被多張訂單重複帶入，已停止雲端寫入。請保留本機資料並核對來源，不要重複送單。` });
+      }
       stage = 'serialize_write';
       const storedText = stringifyJsonMeasured(perf, 'json_stringify_store', storedBundle);
       perf.mark('redis_set_bytes', 0, {

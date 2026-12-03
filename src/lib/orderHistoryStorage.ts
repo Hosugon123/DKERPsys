@@ -20,6 +20,7 @@ function persistableActorDisplayName(): string | undefined {
 }
 
 export type OrderActorRole = 'admin' | 'franchisee' | 'employee';
+export type ProcurementCarryRevisions = Record<string, { updatedAt: string; removed?: boolean }>;
 
 export type OrderHistoryLine = {
   productId: string;
@@ -98,6 +99,8 @@ export type OrderHistoryEntry = {
   /** 每張扣餘基準單實際扣掉的品項數量；事後扣餘會用它還原昨剩餘帶出。 */
   procurementDeductionAppliedQtyByBasisOrderId?: Record<string, Record<string, number>>;
   procurementAdditiveCarryBasisOrderIds?: string[];
+  procurementSubmissionId?: string;
+  procurementCarryRevisionByBasisOrderId?: ProcurementCarryRevisions;
 };
 
 const STORAGE_KEY = 'dongshan_order_history_v1';
@@ -172,6 +175,8 @@ export type FranchiseManagementOrder = {
   procurementDeductionBasisOrderIds?: string[];
   procurementDeductionAppliedQtyByBasisOrderId?: Record<string, Record<string, number>>;
   procurementAdditiveCarryBasisOrderIds?: string[];
+  procurementSubmissionId?: string;
+  procurementCarryRevisionByBasisOrderId?: ProcurementCarryRevisions;
 };
 
 export function normalizeProcurementDeductionBasisOrderIds(input: {
@@ -640,6 +645,8 @@ function franchiseMgmtToHistoryEntry(m: FranchiseManagementOrder): OrderHistoryE
     procurementDeductionBasisOrderId: m.procurementDeductionBasisOrderId,
     procurementDeductionBasisOrderIds: m.procurementDeductionBasisOrderIds,
     procurementAdditiveCarryBasisOrderIds: m.procurementAdditiveCarryBasisOrderIds,
+    procurementSubmissionId: m.procurementSubmissionId,
+    procurementCarryRevisionByBasisOrderId: m.procurementCarryRevisionByBasisOrderId,
     procurementDeductionAppliedQtyByBasisOrderId: m.procurementDeductionAppliedQtyByBasisOrderId,
   };
 }
@@ -833,6 +840,7 @@ export function deleteOrderByIdFromAnyStore(orderId: string): boolean {
 }
 
 function appendFranchiseManagementOrderInternal(params: {
+  procurementSubmissionId?: string;
   lines: OrderHistoryLine[];
   totalAmount: number;
   payableAmount?: number;
@@ -857,6 +865,8 @@ function appendFranchiseManagementOrderInternal(params: {
   const now = new Date().toISOString();
   const who = persistableActorDisplayName();
   const entry: FranchiseManagementOrder = {
+    procurementCarryRevisionByBasisOrderId: Object.fromEntries(normalizeProcurementDeductionBasisOrderIds(params).map((id) => [id, { updatedAt: now }])),
+    procurementSubmissionId: params.procurementSubmissionId,
     procurementAdditiveCarryBasisOrderIds: params.procurementAdditiveCarryBasisOrderIds,
     id: newOrderId(),
     createdAt: now,
@@ -1007,6 +1017,13 @@ export function updateProcurementDeductionBasisOrderLinesInEitherStore(
         }
       : {}),
     procurementDeductionBasisOrderId: basisIds[0],
+    procurementCarryRevisionByBasisOrderId: {
+      ...row.procurementCarryRevisionByBasisOrderId,
+      ...Object.fromEntries(basisIds.map((basisId) => [basisId,
+        row.procurementCarryRevisionByBasisOrderId?.[basisId] && normalizeProcurementDeductionBasisOrderIds(row).includes(basisId)
+          ? row.procurementCarryRevisionByBasisOrderId[basisId] : { updatedAt: now },
+      ])),
+    },
     procurementDeductionBasisOrderIds: basisIds,
     procurementDeductionAppliedQtyByBasisOrderId: appliedQtyByBasisOrderId,
     procurementAdditiveCarryBasisOrderIds: Array.from(new Set([
@@ -1078,6 +1095,11 @@ export function removeProcurementDeductionBasisOrderIdInEitherStore(
           : 0,
       procurementDeductionBasisOrderId: nextIds[0] ?? '',
       procurementDeductionBasisOrderIds: nextIds,
+      procurementCarryRevisionByBasisOrderId: {
+        ...Object.fromEntries(ids.map((basisId) => [basisId, { updatedAt: row.updatedAt ?? row.createdAt }])),
+        ...row.procurementCarryRevisionByBasisOrderId,
+        [target]: { updatedAt: now, removed: true },
+      },
       procurementAdditiveCarryBasisOrderIds: row.procurementAdditiveCarryBasisOrderIds?.filter((id) => id !== target),
       procurementDeductionAppliedQtyByBasisOrderId: applied,
       updatedAt: now,
@@ -1496,6 +1518,7 @@ export function updateEditableOrderLinesById(
  * 加盟主／店員叫貨 → 歷史訂單（本清單）。
  */
 export function appendProcurementOrderEntry(params: {
+  procurementSubmissionId?: string;
   lines: OrderHistoryLine[];
   totalAmount: number;
   payableAmount?: number;
@@ -1527,6 +1550,7 @@ export function appendProcurementOrderEntry(params: {
     (actorRole === 'employee' && ctx.scopeId === HQ_SCOPE_ID);
   if (isHqDirectProcurement) {
     return appendFranchiseManagementOrderInternal({
+      procurementSubmissionId: params.procurementSubmissionId,
       procurementAdditiveCarryBasisOrderIds: params.procurementAdditiveCarryBasisOrderIds,
       lines,
       totalAmount,
@@ -1548,6 +1572,8 @@ export function appendProcurementOrderEntry(params: {
   const now = new Date().toISOString();
   const who = persistableActorDisplayName();
   const entry: OrderHistoryEntry = {
+    procurementCarryRevisionByBasisOrderId: Object.fromEntries(normalizeProcurementDeductionBasisOrderIds(params).map((id) => [id, { updatedAt: now }])),
+    procurementSubmissionId: params.procurementSubmissionId,
     procurementAdditiveCarryBasisOrderIds: params.procurementAdditiveCarryBasisOrderIds,
     id: newOrderId(),
     createdAt: now,

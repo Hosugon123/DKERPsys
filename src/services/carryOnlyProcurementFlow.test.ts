@@ -48,6 +48,32 @@ beforeEach(()=>{
     expect(mergeOrderLikeRecord(original,{...original,updatedAt:'2099-01-01T00:00:00Z',procurementAdditiveCarryBasisOrderIds:undefined}).procurementAdditiveCarryBasisOrderIds).toEqual([yesterday]);
   });
 describe('carry-only procurement across order, stall count and sales',()=>{
+  it('fails closed when a legacy attachment has no frozen carry quantities',async()=>{
+    const a=basis(10),b=basis(3,'2026-11-30');
+    const id=appendProcurementOrderEntry({lines:[line(5)],totalAmount:39,actorRole:ctx.role,orderDateYmd:DAY,procurementDeductionBasisOrderId:a});
+    const before=localStorage.getItem('dongshan_order_history_v1');
+    await expect(orders.applyProcurementDeductionBasisAfterSubmit({orderId:id,basisOrderId:b})).rejects.toThrow('缺少已帶入數量');
+    await expect(orders.removeProcurementDeductionBasisFromOrder({orderId:id,basisOrderId:a})).rejects.toThrow('缺少已帶入數量');
+    expect(localStorage.getItem('dongshan_order_history_v1')).toBe(before);
+  });
+  it('does not duplicate ordinary orders without a carry source on a durable retry',async()=>{
+    const params={lines:[line(5)],totalAmount:39,actorRole:ctx.role,orderDateYmd:DAY,procurementSubmissionId:'ordinary-order-submit'};
+    const id=await orders.appendProcurementOrderEntry(params);
+    expect(await orders.appendProcurementOrderEntry(params)).toBe(id);
+    expect(JSON.parse(localStorage.getItem('dongshan_order_history_v1')!).length).toBe(1);
+  });
+  it.each(['admin','franchisee','employee'] as const)('retries the same submission id without recreating an order or consuming carry again for %s',async(role)=>{
+    ctx.role=role;ctx.isAdmin=role==='admin';ctx.scopeId=role==='admin'?'scope:hq':'scope:franchisee:carry-owner';
+    const source=basis();
+    const params={lines:[line(5)],totalAmount:39,actorRole:role,orderDateYmd:DAY,procurementDeductionBasisOrderId:source,procurementSubmissionId:'durable-submission-1'};
+    const id=await orders.appendProcurementOrderEntry(params);
+    const saved=new Map(Object.keys(localStorage).map(key=>[key,localStorage.getItem(key)!]));
+    localStorage.clear();for(const [key,value] of saved)localStorage.setItem(key,value);
+    expect(await orders.appendProcurementOrderEntry(params)).toBe(id);
+    expect(readMergedOrderByIdFromStores(id)!.procurementSubmissionId).toBe('durable-submission-1');
+    expect(Number(loadBasisOrderRemainForProcurementDeduction(source).lines[item().id].remain)).toBe(0);
+    expect(Number(recomputeStallOutForStallYmdAndOrder(DAY,id,undefined,{persist:false}).lines[item().id].out)).toBe(15);
+  });
   it.each([0,5,10])('factory procurement %s plus previous 10 is added, never clipped',async(qty)=>{
     const source=basis();
     const id=await orders.appendProcurementOrderEntry({lines:qty?[line(qty)]:[],totalAmount:qty*7.8,actorRole:ctx.role,orderDateYmd:DAY,procurementDeductionBasisOrderId:source});
@@ -143,7 +169,11 @@ describe('carry-only procurement across order, stall count and sales',()=>{
   it('accepts old sources without a day limit but rejects same-day, future and canceled sources atomically',async()=>{
     const old=basis(10,'2020-01-01');
     const bad=basis(3,DAY);
+    const beforeInventory=localStorage.getItem('dongshan_stall_inventory_v1');
+    const beforeSales=localStorage.getItem('dongshan_sales_records_v1');
     await expect(orders.appendProcurementOrderEntry({lines:[line(5)],totalAmount:39,actorRole:ctx.role,orderDateYmd:DAY,procurementDeductionBasisOrderIds:[old,bad]})).rejects.toThrow();
+    expect(localStorage.getItem('dongshan_stall_inventory_v1')).toBe(beforeInventory);
+    expect(localStorage.getItem('dongshan_sales_records_v1')).toBe(beforeSales);
     expect(Number(loadBasisOrderRemainForProcurementDeduction(old).lines[item().id].remain)).toBe(10);
     const id=await orders.appendProcurementOrderEntry({lines:[],totalAmount:0,actorRole:ctx.role,orderDateYmd:DAY,procurementDeductionBasisOrderId:old});
     expect(Number(recomputeStallOutForStallYmdAndOrder(DAY,id,undefined,{persist:false}).lines[item().id].out)).toBe(10);

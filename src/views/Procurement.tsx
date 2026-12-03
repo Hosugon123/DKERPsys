@@ -17,7 +17,7 @@ import type { UserRole } from './Orders';
 import { AUTH_SESSION_CHANGED_EVENT } from '../lib/authSession';
 import { useUnsavedWorkBlock } from '../hooks/useUnsavedWorkBlock';
 import { usePersistWorkDraft, useRestoreWorkDraft } from '../hooks/useWorkDraft';
-import { WORK_DRAFT_IDS, clearWorkDraft } from '../lib/workDraftStorage';
+import { WORK_DRAFT_IDS, clearWorkDraftIfMatches, getWorkDraftOwnerKey, saveWorkDraft } from '../lib/workDraftStorage';
 import { orders as ordersApi, ledger as ledgerApi, procurementFavorites as procurementFavoritesApi } from '../services/apiService';
 import { buildProcurementLedgerDraftInput } from '../lib/procurementLedgerDraft';
 import {
@@ -168,6 +168,8 @@ import { eligibleProcurementCarrySource } from '../lib/procurementCarryPolicy';
 import { buildFullProcurementCarryFromOrder } from '../lib/stallInventoryStorage';
 
 type ProcurementWorkDraft = {
+  submissionId?: string;
+  legacyQuantityReviewRequired?: boolean;
   cart: Record<string, number>;
   qtyInputDraft: Record<string, string>;
   stallBasisOrderId: string;
@@ -179,7 +181,12 @@ type ProcurementWorkDraft = {
   referenceMode: ProcurementReferenceMode;
 };
 
+function newSubmissionId(): string {
+  return globalThis.crypto?.randomUUID?.() ?? `procurement-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
 export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
+  const [viewOwner] = useState(getWorkDraftOwnerKey);
   const isNarrow = useIsNarrowScreen();
   const restoredProcurement = useRestoreWorkDraft<ProcurementWorkDraft>(WORK_DRAFT_IDS.procurement);
   /** 僅超級管理員可編輯品項、批價、零售；加盟主可編輯本店零售參考價。 */
@@ -191,10 +198,16 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
   const supplyRetailView = useMemo(() => userRoleToSupplyRetailView(userRole), [userRole]);
   const catalogItems = useSupplyCatalogItems(userRole);
   const [cart, setCart] = useState<Record<string, number>>(() => restoredProcurement?.cart ?? {});
+  const [submissionId, setSubmissionId] = useState(() => restoredProcurement?.submissionId ?? newSubmissionId());
+  const [legacyQuantityReviewRequired, setLegacyQuantityReviewRequired] = useState(() =>
+    restoredProcurement?.legacyQuantityReviewRequired ?? Boolean(restoredProcurement?.stallBasisOrderId &&
+      !restoredProcurement.stallBasisOrderIds && !restoredProcurement.cartDeductedBasisOrderId),
+  );
   const [activeCategory, setActiveCategory] = useState<'all' | ItemCategory>('all');
   const [orderSuccess, setOrderSuccess] = useState(false);
   const [submitError, setSubmitError] = useState('');
   const [checkoutBusy, setCheckoutBusy] = useState(false);
+  const checkoutInFlightRef = useRef(false);
   const [stallTick, setStallTick] = useState(0);
   const [basisOrdersList, setBasisOrdersList] = useState<OrderHistoryEntry[]>([]);
   const [favorites, setFavorites] = useState<FavoriteOrder[]>([]);
@@ -251,9 +264,9 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
   );
   useUnsavedWorkBlock(WORK_DRAFT_IDS.procurement, procurementCartDirty, '批貨下單');
 
-  usePersistWorkDraft(
-    WORK_DRAFT_IDS.procurement,
-    {
+  const procurementDraft: ProcurementWorkDraft = {
+      submissionId,
+      legacyQuantityReviewRequired,
       cart,
       qtyInputDraft,
       stallBasisOrderId,
@@ -263,7 +276,10 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
       newOrderDateYmd,
       referenceWeekdayIdx,
       referenceMode,
-    },
+    };
+  usePersistWorkDraft(
+    WORK_DRAFT_IDS.procurement,
+    procurementDraft,
     procurementCartDirty,
   );
 
@@ -621,6 +637,11 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
   }, [effectiveCart, supplyRetailView, userRole]);
 
   const openSubmitConfirm = () => {
+    if (getWorkDraftOwnerKey() !== viewOwner) {
+      setSubmitError('登入帳號或店鋪已切換，請回到原帳號確認草稿後再送出。');
+      return;
+    }
+    if (legacyQuantityReviewRequired) return;
     const checkoutCart = resolveCheckoutCart();
     if (buildLinesFromCart(checkoutCart.cart).length === 0 && !hasCarryoverStock) return;
     setSubmitError('');
@@ -628,13 +649,21 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
   };
 
   const executeCheckout = useCallback(() => {
-    if (checkoutBusy) return;
+    if (checkoutInFlightRef.current || checkoutBusy || legacyQuantityReviewRequired) return;
+    if (getWorkDraftOwnerKey() !== viewOwner) {
+      setSubmitError('登入帳號或店鋪已切換，請回到原帳號確認草稿後再送出。');
+      return;
+    }
     const checkoutCart = resolveCheckoutCart();
     const lines = buildLinesFromCart(checkoutCart.cart);
     if (lines.length === 0 && !hasCarryoverStock) {
       setSubmitModalOpen(false);
       return;
     }
+    checkoutInFlightRef.current = true;
+    const checkoutOwner = getWorkDraftOwnerKey();
+    const checkoutDraft = procurementDraft;
+    saveWorkDraft(WORK_DRAFT_IDS.procurement, checkoutDraft, checkoutOwner);
     const amount = lines.reduce((s, l) => s + l.unitPrice * l.qty, 0);
     const payableAmount = amount;
     const selfSuppliedCostAmount = lines.reduce((s, l) => {
@@ -658,6 +687,7 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
           actorRole: userRole,
           orderDateYmd: newOrderDateYmd,
           procurementDeductionBasisOrderIds: stallBasisOrderIds,
+          procurementSubmissionId: submissionId,
         }).catch((error: unknown) => {
           if (error instanceof RemoteWritePendingError && typeof error.localResult === 'string') {
             pendingSyncError = error;
@@ -666,6 +696,7 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
           throw error;
         });
         createdOrderId = orderId;
+        if (getWorkDraftOwnerKey() !== checkoutOwner) return;
         if (syncProcurementToLedger && (userRole === 'admin' || userRole === 'employee')) {
           const draft = buildProcurementLedgerDraftInput({
             lines,
@@ -676,10 +707,12 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
           if (draft) await ledgerApi.append(draft);
         }
         if (pendingSyncError) throw pendingSyncError;
-        clearWorkDraft(WORK_DRAFT_IDS.procurement);
+        if (getWorkDraftOwnerKey() !== checkoutOwner) return;
+        clearWorkDraftIfMatches(WORK_DRAFT_IDS.procurement, checkoutDraft, checkoutOwner);
         setOrderSuccess(true);
         setSubmitError('');
         setCart({});
+        setSubmissionId(newSubmissionId());
         setQtyInputDraft({});
         setCartDeductedBasisOrderId('');
         setCartDeductedAppliedQtyByBasisOrderId({});
@@ -692,10 +725,12 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
         if (error instanceof RemoteWritePendingError && typeof error.localResult === 'string') {
           createdOrderId = error.localResult;
         }
+        if (getWorkDraftOwnerKey() !== checkoutOwner) return;
         if (createdOrderId) {
           // The order already exists locally; never submit the same cart/deduction twice.
-          clearWorkDraft(WORK_DRAFT_IDS.procurement);
+          clearWorkDraftIfMatches(WORK_DRAFT_IDS.procurement, checkoutDraft, checkoutOwner);
           setCart({});
+          setSubmissionId(newSubmissionId());
           setQtyInputDraft({});
           setCartDeductedBasisOrderId('');
           setCartDeductedAppliedQtyByBasisOrderId({});
@@ -705,6 +740,8 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
         }
         setSubmitError(procurementSubmitErrorMessage(error, createdOrderId !== ''));
       } finally {
+        if (createdOrderId) clearWorkDraftIfMatches(WORK_DRAFT_IDS.procurement, checkoutDraft, checkoutOwner);
+        checkoutInFlightRef.current = false;
         setCheckoutBusy(false);
       }
     })();
@@ -722,6 +759,10 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
     supplyRetailView,
     userRole,
     syncProcurementToLedger,
+    submissionId,
+    procurementDraft,
+    legacyQuantityReviewRequired,
+    viewOwner,
   ]);
 
   const applyFavoriteReplace = (f: FavoriteOrder) => {
@@ -862,9 +903,13 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
   }
 
   return (
-    <div
+    <fieldset
+      disabled={checkoutBusy}
+      onClickCapture={(event) => {
+        if (checkoutInFlightRef.current) { event.preventDefault(); event.stopPropagation(); }
+      }}
       className={cn(
-        'space-y-3 max-w-3xl mx-auto lg:max-w-none',
+        'min-w-0 border-0 p-0 space-y-3 max-w-3xl mx-auto lg:max-w-none',
         'pb-[6.75rem] lg:pb-[4.5rem]'
       )}
     >
@@ -923,6 +968,16 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
           </div>
         ) : null}
       </div>
+      {legacyQuantityReviewRequired && (
+        <div role="alert" className="border-y border-amber-600 py-3 text-sm text-amber-200">
+          <p>這是舊版叫貨草稿，數量可能是扣餘前的預計帶出量。請先核對目前輸入的工廠實際補貨量；前次剩餘會另外加上，資料尚未送出。</p>
+          <label className="mt-2 flex items-center gap-2">
+            <input type="checkbox" checked={false} aria-label="已核對工廠補貨量"
+              onChange={() => setLegacyQuantityReviewRequired(false)} />
+            已核對工廠補貨量
+          </label>
+        </div>
+      )}
 
       <div className="rounded-2xl border border-zinc-800 bg-zinc-900/40 px-4 py-3 space-y-2">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
@@ -1637,7 +1692,7 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
               <button
                 type="button"
                 onClick={openSubmitConfirm}
-                disabled={(totalCount <= 0 && !hasCarryoverStock) || checkoutBusy}
+                disabled={(totalCount <= 0 && !hasCarryoverStock) || checkoutBusy || legacyQuantityReviewRequired}
                 className="min-w-0 h-9 lg:h-8 px-3 rounded-lg bg-amber-500 text-zinc-950 text-xs font-bold active:scale-[0.98] inline-flex items-center justify-center gap-1 disabled:opacity-40 disabled:cursor-not-allowed"
                 aria-label="送出訂單"
               >
@@ -1771,6 +1826,6 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
           </div>
         </div>
       )}
-    </div>
+    </fieldset>
   );
 });

@@ -4,6 +4,9 @@
  * 多裝置策略：依單號合併紀錄；去抖動推送、409 重試，並保留待同步紀錄與狀態。
  */
 import {
+  readSyncWriteBusinessMessage,
+} from '../lib/remoteWriteResponseError';
+import {
   DONGSHAN_EXPORT_STORAGE_KEYS,
   buildDongshanDataBundle,
   buildDongshanDataBundleForPush,
@@ -321,7 +324,8 @@ export async function pushRemoteBundle(
 
   if (!res.ok) {
     const requestId = res.headers.get('x-dongshan-sync-id');
-    throw Object.assign(new Error(`PUT ${res.status}${requestId ? `（同步編號 ${requestId}）` : ''}`), { syncStatus: statusFromResponse(res) });
+    const detail = await readSyncWriteBusinessMessage(res);
+    throw Object.assign(new Error(`PUT ${res.status}${requestId ? `（同步編號 ${requestId}）` : ''}${detail ? `：${detail}` : ''}`), { syncStatus: statusFromResponse(res) });
   }
 
   const receipt = await res.json().catch(() => null) as { ok?: boolean; updatedAt?: number } | null;

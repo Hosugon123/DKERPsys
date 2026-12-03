@@ -57,6 +57,16 @@ function bundle(keys: Record<string, string | null>, updatedAt = 10) {
 }
 
 describe('compressed sync API compatibility and data integrity', () => {
+  it('rejects a merged carry over-allocation before Redis CAS without changing cloud data',async()=>{
+    const source={id:'carry-source',stallCountSnapshot:{lines:{p1:{out:'20',remain:'10'}}}};
+    const child=(id:string)=>({id,status:'待出貨',procurementDeductionBasisOrderIds:['carry-source'],procurementDeductionAppliedQtyByBasisOrderId:{'carry-source':{p1:10}}});
+    const cloud=bundle({dongshan_order_history_v1:JSON.stringify([source,child('a')])},42);
+    db.value=JSON.stringify(cloud);
+    const receipt=await request('PUT',{bundle:bundle({dongshan_order_history_v1:JSON.stringify([source,child('a'),child('b')])},43),syncedFromUpdatedAt:42});
+    expect(receipt.statusCode).toBe(422);
+    expect(receipt.body).toMatchObject({error:'carry_allocation_conflict'});
+    expect(db.value).toBe(JSON.stringify(cloud));expect(db.writes).toBe(0);
+  });
   it('returns a body-free 304 only for an authenticated client with the exact current revision', async () => {
     db.value = JSON.stringify(bundle({ orders: '["updated quantities"]' }, 42));
     const same = await request('GET', undefined, { 'if-none-match': '"dongshan-42"' });

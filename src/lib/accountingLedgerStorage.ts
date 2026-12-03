@@ -621,6 +621,7 @@ export function listAccountingLedgerEntriesForMonth(ym: string): AccountingLedge
 }
 
 export type NewAccountingLedgerInput = {
+  procurementOrderId?: string;
   dateYmd: string;
   flowType: AccountingFlowType;
   category: AccountingCategory;
@@ -640,11 +641,18 @@ export function appendAccountingLedgerEntry(input: NewAccountingLedgerInput): Ac
   }
   const scopeId = resolveAccountingLedgerScopeId();
   const rows = s.byScope[scopeId] ?? [];
+  const procurementOrderId = input.procurementOrderId?.trim();
+  const automaticId = procurementOrderId ? `procurement:${JSON.stringify([scopeId, procurementOrderId])}` : undefined;
+  if (automaticId) {
+    const existing = rows.find((row) => row.id === automaticId);
+    if (existing) return existing;
+    if (s.deletedById?.[automaticId]) throw new Error('此叫貨單的自動記帳已刪除，請至流水帳核對，系統不會重複建立。');
+  }
   const now = new Date().toISOString();
   const uid = ctx.userId.trim();
   const createdByName = uid ? resolveUserDisplayNameById(uid)?.trim() || undefined : undefined;
   const entry: AccountingLedgerEntry = {
-    id: newId(),
+    id: automaticId ?? newId(),
     dateYmd: input.dateYmd,
     flowType: input.flowType,
     category: input.category,

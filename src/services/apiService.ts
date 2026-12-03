@@ -110,7 +110,9 @@ async function withUiRemoteStorageWriteNow<T>(
     if (getStorageMode() !== 'remote') {
       return await withRemoteStorageWrite(() => {
         assertWriteActorUnchanged(actor);
-        return fn();
+        const before = serializeDongshanDataBundle();
+        try { return fn(); }
+        catch (error) { rollbackUiMutation(before, error); throw error; }
       });
     }
 
@@ -122,17 +124,7 @@ async function withUiRemoteStorageWriteNow<T>(
       // Domain mutations are synchronous: rollback before another UI write can interleave.
       out = fn();
     } catch (error) {
-      const previous = (JSON.parse(before) as DongshanDataBundleV1).keys;
-      const changed = storageKeysChangedBetweenBundleTexts(before, serializeDongshanDataBundle());
-      try {
-        for (const key of changed) localStorage.removeItem(key);
-        for (const key of changed) if (previous[key] != null) localStorage.setItem(key, previous[key]!);
-        for (const event of ['orderHistoryUpdated', 'franchiseManagementOrdersUpdated', 'stallInventoryUpdated', 'salesRecordUpdated', 'accountingLedgerUpdated']) {
-          window.dispatchEvent(new Event(event));
-        }
-      } catch (restoreError) {
-        throw new Error('本機寫入及還原失敗，請停止操作並保留網站資料，聯絡管理員協助復原。', { cause: restoreError });
-      }
+      rollbackUiMutation(before, error);
       throw error;
     }
     const after = serializeDongshanDataBundle();
@@ -158,6 +150,20 @@ async function withUiRemoteStorageWriteNow<T>(
       error,
     });
     throw error;
+  }
+}
+
+function rollbackUiMutation(before: string, originalError: unknown): void {
+  const previous = (JSON.parse(before) as DongshanDataBundleV1).keys;
+  const changed = storageKeysChangedBetweenBundleTexts(before, serializeDongshanDataBundle());
+  try {
+    for (const key of changed) localStorage.removeItem(key);
+    for (const key of changed) if (previous[key] != null) localStorage.setItem(key, previous[key]!);
+    for (const event of ['orderHistoryUpdated', 'franchiseManagementOrdersUpdated', 'stallInventoryUpdated', 'salesRecordUpdated', 'accountingLedgerUpdated']) {
+      window.dispatchEvent(new Event(event));
+    }
+  } catch (restoreError) {
+    throw new Error('本機寫入及還原失敗，請停止操作並保留網站資料，聯絡管理員協助復原。', { cause: new AggregateError([originalError, restoreError]) });
   }
 }
 
@@ -308,6 +314,7 @@ export const orders = {
     }, '更正訂單批價');
   },
   async appendProcurementOrderEntry(params: {
+    procurementSubmissionId?: string;
     lines: orderHistory.OrderHistoryLine[];
     totalAmount: number;
     payableAmount?: number;
@@ -319,6 +326,18 @@ export const orders = {
     procurementDeductionAppliedQtyByBasisOrderId?: Record<string, Record<string, number>>;
   }): Promise<string> {
     return withUiRemoteStorageWriteNow(() => {
+      const submissionId = params.procurementSubmissionId?.trim();
+      if (submissionId) {
+        const ctx = getDataScopeContext();
+        const existing = orderHistory.listAllMergedOrdersFromStores().find((order) =>
+          order.procurementSubmissionId === submissionId &&
+          resolveOrderStallStorageScopeId(order) === ctx.scopeId && order.actorUserId === ctx.userId,
+        );
+        if (existing) {
+          if (existing.status === '已取消') throw new Error('此草稿已建立過訂單且已取消，請重新建立叫貨單。');
+          return existing.id;
+        }
+      }
       const basisOrderIds = orderHistory.normalizeProcurementDeductionBasisOrderIds({
         procurementDeductionBasisOrderId: params.procurementDeductionBasisOrderId,
         procurementDeductionBasisOrderIds: params.procurementDeductionBasisOrderIds,
@@ -345,6 +364,7 @@ export const orders = {
       }
       return orderHistory.appendProcurementOrderEntry({
         ...params,
+        procurementSubmissionId: submissionId || undefined,
         procurementDeductionBasisOrderId: basisOrderIds[0] ?? params.procurementDeductionBasisOrderId,
         procurementDeductionBasisOrderIds: basisOrderIds,
         procurementAdditiveCarryBasisOrderIds: basisOrderIds,
@@ -372,6 +392,9 @@ export const orders = {
       if (!order) return { ok: false, reason: 'not_found' };
 
       const existingBasisIds = orderHistory.normalizeProcurementDeductionBasisOrderIds(order);
+      if (existingBasisIds.some((id) => order.procurementDeductionAppliedQtyByBasisOrderId?.[id] === undefined)) {
+        throw new Error('舊來源缺少已帶入數量明細，為避免更動原有貨量，已停止追加。請先核對原單。');
+      }
       const basisOrderIds = requestedBasisOrderIds.filter((id) => !existingBasisIds.includes(id));
       if (!basisOrderIds.length) return { ok: false, reason: 'already_has_basis' };
 
@@ -417,6 +440,11 @@ export const orders = {
     return withUiRemoteStorageWriteNow(() => {
       const orderId = params.orderId.trim();
       const basisOrderId = params.basisOrderId.trim();
+      const order = orderHistory.readMergedOrderByIdFromStores(orderId);
+      if (order && orderHistory.normalizeProcurementDeductionBasisOrderIds(order).includes(basisOrderId) &&
+          order.procurementDeductionAppliedQtyByBasisOrderId?.[basisOrderId] === undefined) {
+        throw new Error('舊來源缺少已帶入數量明細，無法安全抽離。原有數量未變更，請先核對原單。');
+      }
       if (!getBasisDeductionContext(basisOrderId)) return { ok: false, reason: 'basis_not_found' };
       const res = orderHistory.removeProcurementDeductionBasisOrderIdInEitherStore(orderId, basisOrderId);
       if (!res.ok) return res;

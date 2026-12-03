@@ -37,6 +37,7 @@ export function buildProcurementLedgerDraftInput(params: {
   if (amount <= 0) return null;
   const subCategory = inferIngredientSubFromLines(params.lines);
   return {
+    procurementOrderId: params.orderId,
     dateYmd: params.orderDateYmd,
     flowType: 'expense',
     category: '食材支出',

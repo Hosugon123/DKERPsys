@@ -1,7 +1,7 @@
 /**
  * 雲端 bundle 合併：多裝置同時寫入時，依紀錄 id／日期鍵 union，避免整段 JSON 覆蓋導致訂單遺失。
  */
-import { orderLineQtyMapsEqual, type OrderHistoryLine } from './orderHistoryStorage';
+import { orderLineQtyMapsEqual, type OrderHistoryLine, type ProcurementCarryRevisions } from './orderHistoryStorage';
 import type { DongshanStorageKey } from './appDataBundle';
 import { mergeFranchiseeRetailStoreJson } from './franchiseeRetailState';
 import { HQ_SCOPE_ID } from './dataScope';
@@ -29,6 +29,8 @@ export type OrderLikeForMerge = {
   procurementDeductionBasisOrderIds?: string[];
   procurementDeductionAppliedQtyByBasisOrderId?: Record<string, Record<string, number>>;
   procurementAdditiveCarryBasisOrderIds?: string[];
+  procurementSubmissionId?: string;
+  procurementCarryRevisionByBasisOrderId?: ProcurementCarryRevisions;
 };
 
 export const MULTI_DEVICE_RECORD_MERGE_KEYS = [
@@ -218,8 +220,10 @@ function mergedDeductionFields(
   b: OrderLikeForMerge,
 ): Pick<
   OrderLikeForMerge,
-  'procurementDeductionBasisOrderId' | 'procurementDeductionBasisOrderIds' | 'procurementDeductionAppliedQtyByBasisOrderId' | 'procurementAdditiveCarryBasisOrderIds'
+  'procurementDeductionBasisOrderId' | 'procurementDeductionBasisOrderIds' | 'procurementDeductionAppliedQtyByBasisOrderId' | 'procurementAdditiveCarryBasisOrderIds' | 'procurementCarryRevisionByBasisOrderId'
 > {
+  const versioned = mergeVersionedCarryFields(a, b);
+  if (versioned) return versioned;
   const source = pickDeductionFieldSource(a, b);
   if (!source) return {};
   const basisIds = normalizeDeductionBasisIdsForMerge(source);
@@ -240,6 +244,59 @@ function mergedDeductionFields(
     procurementDeductionBasisOrderIds: basisIds,
     procurementDeductionAppliedQtyByBasisOrderId: applied,
     procurementAdditiveCarryBasisOrderIds: additiveIds?.filter((id) => basisIds.includes(id)),
+  };
+}
+
+/** Source edits have their own clocks: a later quantity/status edit must not undo them. */
+function mergeVersionedCarryFields(a: OrderLikeForMerge, b: OrderLikeForMerge) {
+  const revisionIds = new Set([
+    ...Object.keys(a.procurementCarryRevisionByBasisOrderId ?? {}),
+    ...Object.keys(b.procurementCarryRevisionByBasisOrderId ?? {}),
+  ]);
+  if (!revisionIds.size) return null;
+  const records = [a, b].sort((x, y) => recordUpdatedAtMs(x) - recordUpdatedAtMs(y));
+  const revisions: ProcurementCarryRevisions = {};
+  const chosen = new Map<string, OrderLikeForMerge>();
+  for (const record of records) {
+    const activeIds = new Set(normalizeDeductionBasisIdsForMerge(record));
+    for (const [id, change] of Object.entries(record.procurementCarryRevisionByBasisOrderId ?? {})) {
+      if (!change || typeof change !== 'object' || typeof change.updatedAt !== 'string' ||
+          !Number.isFinite(Date.parse(change.updatedAt)) ||
+          (change.removed !== undefined && typeof change.removed !== 'boolean')) continue;
+      let at = recordUpdatedAtMs({ updatedAt: change.updatedAt, createdAt: record.createdAt });
+      let removed = Boolean(change.removed);
+      // An older client may remove a known source without updating its per-source clock.
+      if (!removed && !activeIds.has(id)) { removed = true; at = Math.max(at, recordUpdatedAtMs(record)); }
+      const previous = revisions[id];
+      const prevAt = previous ? Date.parse(previous.updatedAt) : -1;
+      if (at > prevAt || (at === prevAt && (removed || !previous?.removed))) {
+        revisions[id] = { updatedAt: new Date(at).toISOString(), ...(removed ? { removed: true } : {}) };
+        chosen.set(id, record);
+      }
+    }
+  }
+  if (!Object.keys(revisions).length) return null;
+  const legacySource = pickDeductionFieldSource(a, b);
+  const activeIds = new Set(Object.entries(revisions).filter(([, change]) => !change.removed).map(([id]) => id));
+  for (const id of legacySource ? normalizeDeductionBasisIdsForMerge(legacySource) : []) {
+    if (!Object.hasOwn(revisions, id)) { activeIds.add(id); chosen.set(id, legacySource!); }
+  }
+  const basisIds = [...activeIds].sort();
+  const applied: Record<string, Record<string, number>> = {};
+  const additiveIds: string[] = [];
+  for (const id of basisIds) {
+    const source = chosen.get(id)!;
+    const quantities = source.procurementDeductionAppliedQtyByBasisOrderId?.[id] ??
+      [...records].reverse().find((record) => record.procurementDeductionAppliedQtyByBasisOrderId?.[id] !== undefined)?.procurementDeductionAppliedQtyByBasisOrderId?.[id];
+    if (quantities !== undefined) applied[id] = { ...quantities };
+    const additive = source.procurementAdditiveCarryBasisOrderIds ??
+      [...records].reverse().find((record) => record.procurementAdditiveCarryBasisOrderIds !== undefined)?.procurementAdditiveCarryBasisOrderIds;
+    if (additive?.includes(id)) additiveIds.push(id);
+  }
+  return {
+    procurementDeductionBasisOrderId: basisIds[0] ?? '', procurementDeductionBasisOrderIds: basisIds,
+    procurementDeductionAppliedQtyByBasisOrderId: applied, procurementAdditiveCarryBasisOrderIds: additiveIds,
+    procurementCarryRevisionByBasisOrderId: revisions,
   };
 }
 
@@ -326,7 +383,7 @@ export function mergeOrderLikeRecord<T extends OrderLikeForMerge>(a: T, b: T): T
   const bLines = b.lines ?? [];
   const linesEqual = orderLineQtyMapsEqual(aLines, bLines);
   const hasLineTimestamps = orderLinesHaveLineTimestamps(aLines) || orderLinesHaveLineTimestamps(bLines);
-  const lineDeletedAt = mergeOrderLineDeletions(a, b);
+  let lineDeletedAt = mergeOrderLineDeletions(a, b);
 
   let lineSource: T;
   let mergedLines: OrderHistoryLine[] | undefined;
@@ -353,8 +410,6 @@ export function mergeOrderLikeRecord<T extends OrderLikeForMerge>(a: T, b: T): T
 
   const status = pickMergedOrderStatus(a, b);
   const updatedAt = new Date(Math.max(aMs, bMs)).toISOString();
-  const lines = mergedLines ?? lineSource.lines;
-  const lineTotals = lines ? summarizeOrderLines(lines) : null;
 
   const aStamped = Boolean(a.stallCountCompletedAt?.trim());
   const bStamped = Boolean(b.stallCountCompletedAt?.trim());
@@ -368,14 +423,29 @@ export function mergeOrderLikeRecord<T extends OrderLikeForMerge>(a: T, b: T): T
   }
 
   const mergedSnapshot = pickNewerStallCountSnapshot(a, b);
+  const sealed = aStamped !== bStamped ? stampSource : null;
+  let lines = mergedLines ?? lineSource.lines;
+  if (sealed) {
+    const candidates = lines ?? [];
+    lines = sealed.lines?.map((frozen) => {
+      const priced = candidates.find((line) => line.productId === frozen.productId && Number(line.qty) === Number(frozen.qty));
+      return priced && Number.isFinite(priced.unitPrice) && priced.unitPrice >= 0 && priced.unitPrice !== frozen.unitPrice
+        ? { ...frozen, unitPrice: priced.unitPrice, updatedAt: priced.updatedAt ?? lineSource.updatedAt }
+        : { ...frozen };
+    });
+    lineDeletedAt = mergeDeletionTimes(sealed.lineDeletedAt);
+  }
+  const lineTotals = lines ? summarizeOrderLines(lines) : null;
 
   return {
     ...lineSource,
+    procurementSubmissionId: lineSource.procurementSubmissionId ?? a.procurementSubmissionId ?? b.procurementSubmissionId,
     status: status ?? lineSource.status,
     statusUpdatedAt: pickMergedStatusUpdatedAt(a, b),
     lines,
-    ...(Object.keys(lineDeletedAt).length > 0 ? { lineDeletedAt } : {}),
-    ...mergedDeductionFields(a, b),
+    ...(sealed ? { lineDeletedAt: Object.keys(lineDeletedAt).length > 0 ? lineDeletedAt : undefined }
+      : Object.keys(lineDeletedAt).length > 0 ? { lineDeletedAt } : {}),
+    ...mergedDeductionFields(sealed ?? a, sealed ?? b),
     ...(lineTotals
       ? {
           itemCount: lineTotals.itemCount,
