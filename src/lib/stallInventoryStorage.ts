@@ -1,6 +1,7 @@
 import { getAllSupplyItems, getSupplyItem, isConsumableItem } from './supplyCatalog';
 import { num, soldFromRow, aggregateStallKpis, roundProcurementQty, isStallRemainEntryValid } from './stallMath';
 import { normalizeStallLineAliases } from './stallLineAliases';
+import { hasManualStallCount } from './stallEstimationPolicy';
 import {
   loadFranchiseManagementOrders,
   loadOrderHistory,
@@ -1199,7 +1200,7 @@ export function ensureBasisDayFromOrderSnapshot(orderId: string): void {
 
 export type CommitStallInventoryCompleteResult =
   | { ok: true }
-  | { ok: false; reason: 'order_not_found' | 'stamp_failed' | 'persist_mismatch' | 'estimate_not_authorized' };
+  | { ok: false; reason: 'order_not_found' | 'stamp_failed' | 'persist_mismatch' | 'estimate_not_authorized' | 'manual_count_estimation_conflict' };
 
 /**
  * 盤點完成一次寫入：訂單押記、攤上日、銷售紀錄（同 scope／營業日），並驗證押記已落地。
@@ -1217,6 +1218,11 @@ export function commitStallInventoryComplete(params: {
   const recordSnap = normalizeSalesRecordForWrite(params.recordSnap);
   const stallDaySnap = { ...params.stallDaySnap,
     lines: normalizeStallLineAliases(params.stallDaySnap.lines, getAllSupplyItems()) };
+  const allLines = [...Object.values(recordSnap.lines), ...Object.values(stallDaySnap.lines)];
+  if ((params.allowRevenueEstimation || allLines.some(line => line.remainSource === 'estimated')) &&
+      (hasManualStallCount(recordSnap.lines) || hasManualStallCount(stallDaySnap.lines))) {
+    return { ok: false, reason: 'manual_count_estimation_conflict' };
+  }
   if (!params.allowRevenueEstimation &&
       [...Object.values(recordSnap.lines), ...Object.values(stallDaySnap.lines)].some(line => line.remainSource === 'estimated')) {
     return { ok: false, reason: 'estimate_not_authorized' };

@@ -10,6 +10,7 @@ import { getSupplyItem, isConsumableItem, isFranchiseeSelfSuppliedItem } from '.
 import { initialFranchiseeStoreLabelForOrder } from './orderStoreLabel';
 import { purgeStallDayRecordsForDeletedOrder } from './orderStallRecordCleanup';
 import { setLocalStorageItemWithQuotaRecovery } from './localStorageGuard';
+import { mergeDeletionTimes } from './recordDeletion';
 
 /** 寫入訂單／押記時可存檔的顯示名（登入者姓名 → 帳號 → 依 userId 查目錄） */
 function persistableActorDisplayName(): string | undefined {
@@ -62,6 +63,8 @@ export type OrderHistoryEntry = {
   selfSuppliedCostAmount?: number;
   itemCount: number;
   lines: OrderHistoryLine[];
+  /** Per-product ISO deletion times; a line must be strictly newer to survive. */
+  lineDeletedAt?: Record<string, string>;
   actorRole: OrderActorRole;
   storeLabel: string;
   /** 舊資料可能無此欄位，讀取時以 待出貨 帶入 */
@@ -145,6 +148,7 @@ export type FranchiseManagementOrder = {
   selfSuppliedCostAmount?: number;
   itemCount: number;
   lines: OrderHistoryLine[];
+  lineDeletedAt?: Record<string, string>;
   storeLabel: string;
   status: FranchiseOrderStatus;
   statusUpdatedAt?: string;
@@ -275,6 +279,7 @@ function cloneHistoryEntry(e: OrderHistoryEntry): OrderHistoryEntry {
   return {
     ...e,
     lines: e.lines.map(cloneOrderLine),
+    ...(e.lineDeletedAt ? { lineDeletedAt: { ...e.lineDeletedAt } } : {}),
     procurementDeductionBasisOrderIds: e.procurementDeductionBasisOrderIds
       ? [...e.procurementDeductionBasisOrderIds]
       : undefined,
@@ -520,6 +525,7 @@ function cloneFranchiseManagementOrder(m: FranchiseManagementOrder): FranchiseMa
   return {
     ...m,
     lines: m.lines.map(cloneOrderLine),
+    ...(m.lineDeletedAt ? { lineDeletedAt: { ...m.lineDeletedAt } } : {}),
     procurementDeductionBasisOrderIds: m.procurementDeductionBasisOrderIds
       ? [...m.procurementDeductionBasisOrderIds]
       : undefined,
@@ -615,6 +621,7 @@ function franchiseMgmtToHistoryEntry(m: FranchiseManagementOrder): OrderHistoryE
     selfSuppliedCostAmount: m.selfSuppliedCostAmount ?? 0,
     itemCount: m.itemCount,
     lines: m.lines,
+    ...(m.lineDeletedAt ? { lineDeletedAt: { ...m.lineDeletedAt } } : {}),
     storeLabel: m.storeLabel,
     status: m.status,
     statusUpdatedAt: m.statusUpdatedAt,
@@ -715,6 +722,43 @@ function loadFranchiseManagementOrdersAll(): FranchiseManagementOrder[] {
   }
 }
 
+type StoredOrder = OrderHistoryEntry | FranchiseManagementOrder;
+
+function orderRevisionMs(row: StoredOrder): number {
+  let revision = recordUpdatedAtMs(row);
+  const include = (updatedAt: string | undefined) => {
+    revision = Math.max(revision, recordUpdatedAtMs({ updatedAt }));
+  };
+  include(row.statusUpdatedAt);
+  for (const line of row.lines) include(line.updatedAt);
+  for (const at of Object.values(row.lineDeletedAt ?? {})) include(at);
+  const snapshot = row.stallCountSnapshot;
+  include(snapshot?.updatedAt);
+  for (const line of Object.values(snapshot?.lines ?? {})) include(line.updatedAt);
+  for (const at of Object.values(snapshot?.fieldUpdatedAt ?? {})) include(at);
+  return revision;
+}
+
+// Allocate once per mutation, before either mirror is written.
+function nextOrderRevisionIso(id: string): string {
+  let revision = Date.now();
+  const rows = [
+    readFranchiseManagementOrdersAllCached(false).find((row) => row.id === id),
+    readOrderHistoryAllCached(false).find((row) => row.id === id),
+  ];
+  for (const row of rows) {
+    if (row) revision = Math.max(revision, orderRevisionMs(row) + 1);
+  }
+  return new Date(revision).toISOString();
+}
+
+function withMonotonicOrderRevision<T extends StoredOrder>(previous: T, next: T): T {
+  return {
+    ...next,
+    updatedAt: new Date(Math.max(orderRevisionMs(previous) + 1, orderRevisionMs(next))).toISOString(),
+  };
+}
+
 function patchOrderHistoryById(
   id: string,
   patch: (row: OrderHistoryEntry) => OrderHistoryEntry | null
@@ -727,7 +771,7 @@ function patchOrderHistoryById(
   const updated = patch(all[i]);
   if (!updated) return false;
   const next = [...all];
-  next[i] = updated;
+  next[i] = withMonotonicOrderRevision(all[i], updated);
   saveOrderHistory(next);
   return true;
 }
@@ -744,7 +788,7 @@ function patchFranchiseManagementOrderById(
   const updated = patch(all[i]);
   if (!updated) return false;
   const next = [...all];
-  next[i] = updated;
+  next[i] = withMonotonicOrderRevision(all[i], updated);
   saveFranchiseManagementOrders(next);
   return true;
 }
@@ -841,7 +885,7 @@ function appendFranchiseManagementOrderInternal(params: {
 }
 
 export function updateFranchiseManagementOrderStatus(id: string, status: FranchiseOrderStatus) {
-  const now = new Date().toISOString();
+  const now = nextOrderRevisionIso(id);
   const who = persistableActorDisplayName();
   patchFranchiseManagementOrderById(id, (row) => {
     if (status === '待出貨' && orderHasStallCountCompleted(row)) return null;
@@ -850,7 +894,7 @@ export function updateFranchiseManagementOrderStatus(id: string, status: Franchi
 }
 
 export function updateOrderHistoryStatus(id: string, status: FranchiseOrderStatus) {
-  const now = new Date().toISOString();
+  const now = nextOrderRevisionIso(id);
   const who = persistableActorDisplayName();
   patchOrderHistoryById(id, (row) => {
     if (status === '待出貨' && orderHasStallCountCompleted(row)) return null;
@@ -862,10 +906,14 @@ export function updateOrderHistoryStatus(id: string, status: FranchiseOrderStatu
  * 依單號更新狀態：先尋訂單管理庫，再尋歷史訂單（供超管合併檢視時使用）。
  */
 export function updateOrderStatusInEitherStore(id: string, status: FranchiseOrderStatus): void {
-  const inMgmt = loadFranchiseManagementOrdersAll().some((o) => o.id === id);
-  const inHist = loadOrderHistoryAllEntries().some((o) => o.id === id);
-  if (inMgmt) updateFranchiseManagementOrderStatus(id, status);
-  if (inHist) updateOrderHistoryStatus(id, status);
+  const now = nextOrderRevisionIso(id);
+  const who = persistableActorDisplayName();
+  const patch = <T extends StoredOrder>(row: T): T | null => {
+    if (status === '待出貨' && orderHasStallCountCompleted(row)) return null;
+    return { ...row, status, statusUpdatedAt: now, updatedAt: now, ...(who ? { lastUpdatedByName: who } : {}) };
+  };
+  patchFranchiseManagementOrderById(id, patch);
+  patchOrderHistoryById(id, patch);
 }
 
 export type ApplyProcurementDeductionBasisResult =
@@ -926,13 +974,13 @@ export function updateProcurementDeductionBasisOrderLinesInEitherStore(
     return { ok: false, reason: 'empty_after_deduction' };
   }
 
-  const now = new Date().toISOString();
+  const now = nextOrderRevisionIso(id);
   const who = persistableActorDisplayName();
   const patch = <T extends FranchiseManagementOrder | OrderHistoryEntry>(row: T): T => ({
     ...row,
     ...(totals
       ? {
-          lines: stampChangedOrderLines(totals.lines, row.lines, now, row.updatedAt),
+          ...stampOrderLineChanges(totals.lines, row, now),
           itemCount: totals.itemCount,
           totalAmount: totals.totalAmount,
           payableAmount: totals.totalAmount,
@@ -980,7 +1028,7 @@ export function removeProcurementDeductionBasisOrderIdInEitherStore(
   if (!ids.includes(target)) return { ok: false, reason: 'basis_not_attached' };
   const restoredQty = baseRow.procurementDeductionAppliedQtyByBasisOrderId?.[target] ?? {};
   const nextIds = ids.filter((x) => x !== target);
-  const now = new Date().toISOString();
+  const now = nextOrderRevisionIso(id);
   const who = persistableActorDisplayName();
   const patch = <T extends FranchiseManagementOrder | OrderHistoryEntry>(row: T): T => {
     const applied = { ...(row.procurementDeductionAppliedQtyByBasisOrderId ?? {}) };
@@ -993,7 +1041,7 @@ export function removeProcurementDeductionBasisOrderIdInEitherStore(
     const totals = aggregateOrderLinesForSave(nextLines);
     return {
       ...row,
-      lines: stampChangedOrderLines(totals.lines, row.lines, now, row.updatedAt),
+      ...stampOrderLineChanges(totals.lines, row, now),
       itemCount: totals.itemCount,
       totalAmount: totals.totalAmount,
       payableAmount: totals.totalAmount,
@@ -1090,6 +1138,29 @@ function stampChangedOrderLines(
   });
 }
 
+function stampOrderLineChanges(
+  nextLines: OrderHistoryLine[],
+  previous: Pick<OrderHistoryEntry, 'lines' | 'updatedAt' | 'lineDeletedAt'>,
+  now: string,
+): Pick<OrderHistoryEntry, 'lines' | 'lineDeletedAt'> {
+  const lineDeletedAt = mergeDeletionTimes(previous.lineDeletedAt);
+  const nextIds = new Set(nextLines.map((line) => line.productId));
+  for (const line of previous.lines) {
+    if (!nextIds.has(line.productId)) {
+      const at = new Date(Math.max(Date.parse(now), recordUpdatedAtMs(line))).toISOString();
+      if (!lineDeletedAt[line.productId] || Date.parse(at) > Date.parse(lineDeletedAt[line.productId])) {
+        lineDeletedAt[line.productId] = at;
+      }
+    }
+  }
+  const lines = stampChangedOrderLines(nextLines, previous.lines, now, previous.updatedAt).map((line) => {
+    const deletedAt = lineDeletedAt[line.productId];
+    if (!deletedAt || recordUpdatedAtMs(line) > Date.parse(deletedAt)) return line;
+    return { ...line, updatedAt: new Date(Math.max(Date.parse(now), Date.parse(deletedAt) + 1)).toISOString() };
+  });
+  return { lines, ...(Object.keys(lineDeletedAt).length > 0 ? { lineDeletedAt } : {}) };
+}
+
 /** 各品項實出量（qty>0 合計），供比對調整貨量是否已寫入訂單。 */
 export function orderLineQtyByProductId(lines: OrderHistoryLine[]): Map<string, number> {
   const m = new Map<string, number>();
@@ -1171,7 +1242,7 @@ function patchOrderLinesInEitherStore(
   const histHit = loadOrderHistoryAllEntries().find((o) => o.id === id);
   if (!mgmtHit && !histHit) return { ok: false, reason: 'not_found' };
 
-  const now = new Date().toISOString();
+  const now = nextOrderRevisionIso(id);
   const who = persistableActorDisplayName();
   const { itemCount, totalAmount } = totals;
   let wrote = false;
@@ -1181,10 +1252,10 @@ function patchOrderLinesInEitherStore(
     const block = linePatchBlockReason(mgmtHit, mode);
     if (block) blockers.add(block);
     else {
-      const lines = stampChangedOrderLines(totals.lines, mgmtHit.lines, now, mgmtHit.updatedAt);
+      const lineChanges = stampOrderLineChanges(totals.lines, mgmtHit, now);
       const patched = patchFranchiseManagementOrderById(id, (row) => ({
         ...row,
-        lines,
+        ...lineChanges,
         itemCount,
         totalAmount,
         payableAmount: totalAmount,
@@ -1200,7 +1271,8 @@ function patchOrderLinesInEitherStore(
     const block = linePatchBlockReason(histHit, mode);
     if (block) blockers.add(block);
     else {
-      const lines = stampChangedOrderLines(totals.lines, histHit.lines, now, histHit.updatedAt);
+      const lineChanges = stampOrderLineChanges(totals.lines, histHit, now);
+      const { lines } = lineChanges;
       const payableAmount = totalAmount;
       const selfSuppliedCostAmount = calculateSelfSuppliedCostAmount(
         lines,
@@ -1209,7 +1281,7 @@ function patchOrderLinesInEitherStore(
       );
       const patched = patchOrderHistoryById(id, (row) => ({
         ...row,
-        lines,
+        ...lineChanges,
         itemCount,
         totalAmount,
         payableAmount,
@@ -1248,7 +1320,7 @@ export function updatePendingOrderLinesById(id: string, nextLines: OrderHistoryL
 
 export type UpdateEditableOrderLinesResult =
   | { ok: true }
-  | { ok: false; reason: 'not_found' | 'canceled' | 'empty' | 'stall_count_locked' };
+  | { ok: false; reason: 'not_found' | 'canceled' | 'empty' | 'stall_count_locked' | 'stale_revision' };
 
 /** 管理員修正訂單「批價／每份單價」專用（與攤上盤點押記無關，不變更數量）。 */
 export type AdminPatchOrderUnitPricesResult =
@@ -1332,13 +1404,13 @@ export function adminPatchOrderLineUnitPricesById(
   const histHit = loadOrderHistoryAllEntries().find((o) => o.id === id);
   if (!mgmtHit && !histHit) return { ok: false, reason: 'not_found' };
 
+  const now = nextOrderRevisionIso(id);
   if (mgmtHit) {
-    const now = new Date().toISOString();
     const who = persistableActorDisplayName();
     const mgmtRes = tryPatch(mgmtHit, (tot) => {
       patchFranchiseManagementOrderById(id, (row) => ({
         ...row,
-        lines: tot.lines,
+        ...stampOrderLineChanges(tot.lines, row, now),
         itemCount: tot.itemCount,
         totalAmount: tot.totalAmount,
         payableAmount: tot.totalAmount,
@@ -1350,7 +1422,6 @@ export function adminPatchOrderLineUnitPricesById(
     if (!mgmtRes.ok) return mgmtRes;
   }
   if (histHit) {
-    const now = new Date().toISOString();
     const who = persistableActorDisplayName();
     const res = tryPatch(histHit, (tot) => {
       const payableAmount = tot.totalAmount;
@@ -1361,7 +1432,7 @@ export function adminPatchOrderLineUnitPricesById(
       );
       patchOrderHistoryById(id, (row) => ({
         ...row,
-        lines: tot.lines,
+        ...stampOrderLineChanges(tot.lines, row, now),
         itemCount: tot.itemCount,
         totalAmount: tot.totalAmount,
         payableAmount,
@@ -1505,6 +1576,26 @@ function patchOrderStallFieldsInEveryStore(
   return ok;
 }
 
+function stampCountSnapshotChanges(
+  next: SalesRecordDaySnapshot,
+  previous: SalesRecordDaySnapshot | undefined,
+  now: string,
+): SalesRecordDaySnapshot {
+  const lines = Object.fromEntries(Object.entries(next.lines).map(([id, line]) => {
+    const prev = previous?.lines[id];
+    const unchanged = prev && (['out', 'remain', 'remainSource'] as const).every(
+      (field) => String(prev[field] ?? '').trim() === String(line[field] ?? '').trim(),
+    );
+    return [id, { ...line, updatedAt: unchanged ? prev.updatedAt ?? previous?.updatedAt ?? now : now }];
+  }));
+  const fieldUpdatedAt = { ...previous?.fieldUpdatedAt };
+  for (const field of ['actualRevenue', 'revenueGapAmount', 'revenueGapReason'] as const) {
+    const unchanged = previous && String(next[field] ?? '').trim() === String(previous[field] ?? '').trim();
+    fieldUpdatedAt[field] = unchanged ? previous.fieldUpdatedAt?.[field] ?? previous.updatedAt : now;
+  }
+  return { ...next, lines, fieldUpdatedAt, updatedAt: now };
+}
+
 /**
  * 在該筆訂單寫入攤上盤點壓記（盤點日＋完成時間＋帳上快照），供多店多單與銷售紀錄分帳顯示。
  */
@@ -1512,8 +1603,12 @@ export function setOrderStallCountStamp(
   orderId: string,
   fields: { basisYmd: string; completedAt: string; snapshot: SalesRecordDaySnapshot }
 ): boolean {
-  if (!readMergedOrderByIdFromStores(orderId)) return false;
-  const merged = normalizeSalesRecordForWrite(fields.snapshot);
+  const previous = readMergedOrderByIdFromStores(orderId);
+  if (!previous) return false;
+  const now = nextOrderRevisionIso(orderId);
+  const merged = stampCountSnapshotChanges(
+    normalizeSalesRecordForWrite(fields.snapshot), previous.stallCountSnapshot, now,
+  );
   const ctx = getDataScopeContext();
   const completedByUserId = ctx.userId?.trim() || undefined;
   const who = persistableActorDisplayName();
@@ -1524,7 +1619,6 @@ export function setOrderStallCountStamp(
     ...(completedByUserId ? { stallCountCompletedByUserId: completedByUserId } : {}),
     ...(who ? { stallCountCompletedByName: who, lastUpdatedByName: who } : {}),
   };
-  const now = new Date().toISOString();
   return patchOrderStallFieldsInEveryStore(orderId, (row) => ({
     ...row,
     ...stampPatch,
@@ -1532,7 +1626,7 @@ export function setOrderStallCountStamp(
   }));
 }
 
-export type UpdateStallSnapshotResult = { ok: true } | { ok: false; reason: 'not_found' | 'no_stamp' };
+export type UpdateStallSnapshotResult = { ok: true } | { ok: false; reason: 'not_found' | 'no_stamp' | 'stale_revision' };
 
 function stallSnapshotLineQtyKey(
   lines: SalesRecordDaySnapshot['lines'] | undefined,
@@ -1580,8 +1674,10 @@ export function updateStallCountSnapshotByOrderId(
   snapshot: SalesRecordDaySnapshot
 ): UpdateStallSnapshotResult {
   const merged = normalizeSalesRecordForWrite(snapshot);
-  const now = new Date().toISOString();
-  const nextSnap: SalesRecordDaySnapshot = { ...merged, updatedAt: snapshot.updatedAt || now };
+  const now = nextOrderRevisionIso(orderId);
+  const nextSnap = stampCountSnapshotChanges(
+    merged, readMergedOrderByIdFromStores(orderId)?.stallCountSnapshot, now,
+  );
 
   const who = persistableActorDisplayName();
   const mgmtHit = loadFranchiseManagementOrdersAll().find((o) => o.id === orderId);
@@ -1629,7 +1725,7 @@ export function updateOrderDateYmdByOrderId(
     return { ok: false, reason: 'invalid_date' };
   }
   const bookYmd = normalizeOrderDateYmdInput(raw);
-  const now = new Date().toISOString();
+  const now = nextOrderRevisionIso(orderId);
   const who = persistableActorDisplayName();
 
   let wrote = false;

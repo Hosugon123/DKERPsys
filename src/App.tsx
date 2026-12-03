@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef, useState, useDeferredValue, lazy, Suspe
 import DeployUpdateBanner from './components/DeployUpdateBanner';
 import GlobalErrorReporter from './components/GlobalErrorReporter';
 import RemoteSyncIndicator from './components/RemoteSyncIndicator';
-import { retryPendingRemotePush } from './services/remoteSyncHub';
+import { startRemoteSyncLifecycle } from './services/remoteSyncLifecycle';
 import PullToRefresh from './components/PullToRefresh';
 import { useIsNarrowScreen } from './hooks/useIsNarrowScreen';
 import { useMobileSidebarSwipe } from './hooks/useMobileSidebarSwipe';
@@ -34,6 +34,7 @@ import { migrateLegacyFranchiseeRetailToAllOwners } from './lib/franchiseeRetail
 import { resolveSupplyRetailViewForSession, setSupplyCatalogRetailView } from './lib/supplyCatalog';
 import {
   AUTH_SESSION_CHANGED_EVENT,
+  AUTH_SESSION_STORAGE_KEY,
   clearSession,
   ensureAuthBootstrap,
   isSuperAdminSession,
@@ -43,9 +44,7 @@ import {
 } from './lib/authSession';
 import { getDefaultLandingViewForRole } from './lib/sidebarNavConfig';
 import {
-  awaitRemotePushIdle,
   initRemoteSyncOnAppLoad,
-  refreshRemoteBundleVersionIfStale,
 } from './services/apiService';
 import { getStorageMode } from './services/storageMode';
 import { ensureRemoteImportDraftPolicy } from './lib/remoteImportDraftPolicy';
@@ -60,7 +59,7 @@ function ViewLoadingFallback() {
 export default function App() {
   const [session, setSession] = useState<AuthSession | null>(null);
   const [authReady, setAuthReady] = useState(false);
-  const [userRole, setUserRole] = useState<UserRole>('employee');
+  const userRole: UserRole = session?.role ?? 'employee';
   const [currentView, setCurrentView] = useState('dashboard');
   const deferredView = useDeferredValue(currentView);
   /** 總部以加盟主視角檢視（view-as）的目標；非 dashboard 頁時自動清除 */
@@ -87,27 +86,9 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (getStorageMode() !== 'remote') return;
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') {
-        void refreshRemoteBundleVersionIfStale();
-      } else if (document.visibilityState === 'hidden') {
-        void awaitRemotePushIdle();
-      }
-    };
-    const onPageHide = () => {
-      void awaitRemotePushIdle();
-    };
-    document.addEventListener('visibilitychange', onVisible);
-    window.addEventListener('pagehide', onPageHide);
-    const onOnline = () => { void retryPendingRemotePush(); };
-    window.addEventListener('online', onOnline);
-    return () => {
-      document.removeEventListener('visibilitychange', onVisible);
-      window.removeEventListener('pagehide', onPageHide);
-      window.removeEventListener('online', onOnline);
-    };
-  }, []);
+    if (getStorageMode() !== 'remote' || !authReady || !session) return;
+    return startRemoteSyncLifecycle();
+  }, [authReady, session?.userId]);
 
   useEffect(() => {
     void (async () => {
@@ -136,13 +117,15 @@ export default function App() {
       }
     };
     window.addEventListener(AUTH_SESSION_CHANGED_EVENT, onAuth);
-    return () => window.removeEventListener(AUTH_SESSION_CHANGED_EVENT, onAuth);
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === null || event.key === AUTH_SESSION_STORAGE_KEY) onAuth();
+    };
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener(AUTH_SESSION_CHANGED_EVENT, onAuth);
+      window.removeEventListener('storage', onStorage);
+    };
   }, []);
-
-  useEffect(() => {
-    if (!session) return;
-    setUserRole(session.role);
-  }, [session]);
 
   useEffect(() => {
     // 切換登入狀態時開啟主選單排序後的第一頁（與側邊欄「調整導覽列順序」一致）
@@ -165,7 +148,7 @@ export default function App() {
   }, []);
 
   const handlePullRefresh = useCallback(async () => {
-    await refreshAppPageData({ reloadShell: true });
+    return await refreshAppPageData({ reloadShell: true });
   }, []);
 
   useEffect(() => {
@@ -325,7 +308,7 @@ export default function App() {
           sidebarSwipe={isNarrow ? sidebarSwipe : undefined}
           className="uio-touch-host min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-y-contain px-3 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3 sm:px-4 sm:pt-4 md:px-6 md:pb-6 md:pt-6 lg:px-8 lg:pb-8 lg:pt-8"
         >
-          <div key={`${deferredView}-${pageRefreshKey}`}>{renderView(deferredView)}</div>
+          <div key={`${session.userId}-${session.role}-${deferredView}-${pageRefreshKey}`}>{renderView(deferredView)}</div>
         </PullToRefresh>
       </div>
       <DeployUpdateBanner />

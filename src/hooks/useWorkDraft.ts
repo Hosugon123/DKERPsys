@@ -1,17 +1,14 @@
-import { useEffect, useRef } from 'react';
-import { clearWorkDraft, loadWorkDraft, saveWorkDraft } from '../lib/workDraftStorage';
+import { useEffect, useRef, useState } from 'react';
+import { clearWorkDraft, clearWorkDraftIfMatches, getWorkDraftOwnerKey, loadWorkDraft, saveWorkDraft } from '../lib/workDraftStorage';
 
 /** 掛載時讀取並清除草稿（僅還原一次） */
 export function useRestoreWorkDraft<T>(id: string): T | undefined {
-  const ref = useRef<T | undefined>(undefined);
-  if (ref.current === undefined) {
-    const loaded = loadWorkDraft<T>(id);
-    if (loaded != null) {
-      ref.current = loaded;
-      clearWorkDraft(id);
-    }
-  }
-  return ref.current;
+  const [owner] = useState(getWorkDraftOwnerKey);
+  const [loaded] = useState(() => loadWorkDraft<T>(id, undefined, owner) ?? undefined);
+  useEffect(() => {
+    if (loaded !== undefined) clearWorkDraftIfMatches(id, loaded, owner);
+  }, [id, loaded, owner]);
+  return loaded;
 }
 
 /** active 時 debounce 寫入草稿；inactive 時清除 */
@@ -21,6 +18,7 @@ export function usePersistWorkDraft<T>(
   active: boolean,
   debounceMs = 400,
 ): void {
+  const [owner] = useState(getWorkDraftOwnerKey);
   const draftRef = useRef(draft);
   draftRef.current = draft;
   const activeRef = useRef(active);
@@ -28,38 +26,62 @@ export function usePersistWorkDraft<T>(
 
   useEffect(() => {
     if (!active) {
-      clearWorkDraft(id);
+      clearWorkDraft(id, owner);
       return;
     }
-    const timer = window.setTimeout(() => saveWorkDraft(id, draftRef.current), debounceMs);
+    const timer = window.setTimeout(() => saveWorkDraft(id, draftRef.current, owner), debounceMs);
     return () => window.clearTimeout(timer);
-  }, [id, draft, active, debounceMs]);
+  }, [id, draft, active, debounceMs, owner]);
 
   /** 切換頁面／重新整理前補寫最後一筆草稿（避免 debounce 尚未觸發就卸載） */
   useEffect(() => {
-    return () => {
-      if (activeRef.current) {
-        saveWorkDraft(id, draftRef.current);
-      }
+    const flush = () => {
+      if (activeRef.current) saveWorkDraft(id, draftRef.current, owner);
     };
-  }, [id]);
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') flush();
+    };
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      flush();
+      window.removeEventListener('pagehide', flush);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [id, owner]);
 }
 
 /** 自訂 debounce 寫入（例：從 ref 收集子列快照） */
 export function usePersistWorkDraftEffect(
   id: string,
   active: boolean,
-  save: () => void,
+  save: (owner: string) => void,
   deps: readonly unknown[],
   debounceMs = 400,
 ): void {
+  const [owner] = useState(getWorkDraftOwnerKey);
+  const saveRef = useRef(save);
+  saveRef.current = save;
+  const activeRef = useRef(active);
+  activeRef.current = active;
+  useEffect(() => {
+    const flush = () => { if (activeRef.current) saveRef.current(owner); };
+    const onVisibility = () => { if (document.visibilityState === 'hidden') flush(); };
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      flush();
+      window.removeEventListener('pagehide', flush);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [id, owner]);
   useEffect(() => {
     if (!active) {
-      clearWorkDraft(id);
+      clearWorkDraft(id, owner);
       return;
     }
-    const timer = window.setTimeout(save, debounceMs);
+    const timer = window.setTimeout(() => saveRef.current(owner), debounceMs);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- save/deps 由呼叫端控制
-  }, [id, active, debounceMs, ...deps]);
+  }, [id, active, debounceMs, owner, ...deps]);
 }

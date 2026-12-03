@@ -24,7 +24,7 @@ import {
 import { useSupplyCatalogItems } from '../hooks/useSupplyCatalogItems';
 import { useUnsavedWorkBlock } from '../hooks/useUnsavedWorkBlock';
 import { usePersistWorkDraft, useRestoreWorkDraft } from '../hooks/useWorkDraft';
-import { WORK_DRAFT_IDS, clearWorkDraft } from '../lib/workDraftStorage';
+import { WORK_DRAFT_IDS, clearWorkDraft, getWorkDraftOwnerKey } from '../lib/workDraftStorage';
 import {
   num,
   computeLine,
@@ -34,6 +34,7 @@ import {
   parseMoneyInputForLedgerGap,
 } from '../lib/stallMath';
 import { clearEstimatedStallRemains, prepareStallCountSnapshot } from '../lib/stallCountPreparation';
+import { hasManualStallCount, MANUAL_COUNT_ESTIMATION_ERROR } from '../lib/stallEstimationPolicy';
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
 import {
   ymd,
@@ -107,6 +108,8 @@ export default function StallInventory({ userRole }: { userRole: UserRole }) {
   const supplyItems = useSupplyCatalogItems(userRole);
   const supplyRetailView = userRoleToSupplyRetailView(userRole);
   const restoredStall = useRestoreWorkDraft<StallInventoryWorkDraft>(WORK_DRAFT_IDS.stallInventory);
+  const [draftOwner] = useState(getWorkDraftOwnerKey);
+  const stallSubmitInFlightRef = useRef(false);
   const [dateStr, setDateStr] = useState(() => ymd(new Date()));
   const [nowIso, setNowIso] = useState(() => new Date().toISOString());
   const [snap, setSnap] = useState<DaySnapshot>(() => {
@@ -203,6 +206,7 @@ export default function StallInventory({ userRole }: { userRole: UserRole }) {
   useEffect(() => {
     if (!stallCountConfirmOpen) return;
     const onKey = (e: KeyboardEvent) => {
+      if (stallSubmitInFlightRef.current) return;
       if (e.key === 'Escape') setStallCountConfirmOpen(false);
     };
     window.addEventListener('keydown', onKey);
@@ -331,6 +335,7 @@ export default function StallInventory({ userRole }: { userRole: UserRole }) {
     const prepared = prepareCurrentSnapshot();
     if (prepared.ok === false) {
       setRecomputeMsg(prepared.error);
+      window.alert(prepared.error);
       return;
     }
     const missingRemainNames: string[] = [];
@@ -358,10 +363,12 @@ export default function StallInventory({ userRole }: { userRole: UserRole }) {
 
   /** 彈窗按「確定」後寫入：訂單押記、攤上日、銷售紀錄（歷史訂單才會顯示已盤點） */
   const commitInventoryComplete = () => {
-    if (!viewOrderId || stallCountSubmitting) return;
+    if (!viewOrderId || stallSubmitInFlightRef.current || getWorkDraftOwnerKey() !== draftOwner) return;
+    const submitOwner = draftOwner;
     const prepared = prepareCurrentSnapshot();
     if (prepared.ok === false) {
       setRecomputeMsg(prepared.error);
+      window.alert(prepared.error);
       setStallCountConfirmOpen(false);
       return;
     }
@@ -408,6 +415,7 @@ export default function StallInventory({ userRole }: { userRole: UserRole }) {
         })
       : null;
 
+    stallSubmitInFlightRef.current = true;
     setStallCountSubmitting(true);
     void (async () => {
       try {
@@ -429,8 +437,11 @@ export default function StallInventory({ userRole }: { userRole: UserRole }) {
           throw error;
         });
         if (res.ok === false) {
+          if (getWorkDraftOwnerKey() !== submitOwner) return;
           const msg =
-            res.reason === 'estimate_not_authorized'
+            res.reason === 'manual_count_estimation_conflict'
+              ? MANUAL_COUNT_ESTIMATION_ERROR
+              : res.reason === 'estimate_not_authorized'
               ? '未勾選估算模式，不可送出估算數量。請改填實盤數量後重試。'
               : res.reason === 'order_not_found'
               ? '找不到訂單，可能已被刪除或同步覆蓋。請重新選擇訂單後再試。'
@@ -438,9 +449,13 @@ export default function StallInventory({ userRole }: { userRole: UserRole }) {
                 ? '盤點資料驗證不一致，已還原此次寫入。請保留輸入內容並聯絡管理員確認。'
                 : '寫入訂單押記失敗（無權限或訂單不存在）。請確認訂單仍在本機。';
           setRecomputeMsg(msg);
+          if (res.reason === 'manual_count_estimation_conflict') window.alert(msg);
           setTimeout(() => setRecomputeMsg(null), 8000);
           return;
         }
+        clearWorkDraft(WORK_DRAFT_IDS.stallInventory, submitOwner);
+        // The commit may outlive logout; never start a new-account ledger write.
+        if (getWorkDraftOwnerKey() !== submitOwner) return;
         let ledgerSyncFailed = false;
         if (gapDraft) {
           try {
@@ -449,11 +464,11 @@ export default function StallInventory({ userRole }: { userRole: UserRole }) {
             ledgerSyncFailed = true;
           }
         }
+        if (getWorkDraftOwnerKey() !== submitOwner) return;
         setSyncGapToLedger(false);
         setAllowRevenueEstimation(false);
         setStallListTick((n) => n + 1);
         stallBaselineRef.current = stallDaySnapshotFingerprint(dayToSave);
-        clearWorkDraft(WORK_DRAFT_IDS.stallInventory);
         if (!pendingSync) {
           setSaveFlash(true);
           setTimeout(() => setSaveFlash(false), 2500);
@@ -466,9 +481,11 @@ export default function StallInventory({ userRole }: { userRole: UserRole }) {
           setTimeout(() => setRecomputeMsg(null), 8000);
         }
       } catch {
+        if (getWorkDraftOwnerKey() !== submitOwner) return;
         setRecomputeMsg('盤點送出失敗（網路或同步錯誤）。請稍後再試；輸入資料已保留在本機。');
         setTimeout(() => setRecomputeMsg(null), 8000);
       } finally {
+        stallSubmitInFlightRef.current = false;
         setStallCountSubmitting(false);
       }
     })();
@@ -490,6 +507,10 @@ export default function StallInventory({ userRole }: { userRole: UserRole }) {
 
   const applyEstimatedRemainFromRevenue = () => {
     if (!allowRevenueEstimation) return;
+    if (hasManualStallCount(snap.lines)) {
+      window.alert(MANUAL_COUNT_ESTIMATION_ERROR);
+      return;
+    }
     const actualRevenue = parseMoneyInputForLedgerGap(snap.actualRevenue);
     if (actualRevenue === null || actualRevenue < 0) {
       setRecomputeMsg('請先輸入本日實收金額，再用實收估算剩餘。');
@@ -504,15 +525,22 @@ export default function StallInventory({ userRole }: { userRole: UserRole }) {
     const prepared = prepareCurrentSnapshot();
     if (prepared.ok === false) {
       setRecomputeMsg(prepared.error);
+      window.alert(prepared.error);
       return;
     }
     setSnap(prepared.snapshot);
-    setRecomputeMsg('僅估算未盤點的品項，已填剩餘不變；估算餘貨率不是實盤結果，請核對後完成盤點。');
+    setRecomputeMsg('本單已使用營業額估算，並非實盤結果。若要改為實際盤點，請先取消估算勾選，再填寫各品項剩餘量。');
     setTimeout(() => setRecomputeMsg(null), 7000);
   };
 
   return (
-    <div className="space-y-4 max-w-[1600px] mx-auto pb-24">
+    <fieldset disabled={stallCountSubmitting} className="min-w-0 border-0 p-0 space-y-4 max-w-[1600px] mx-auto pb-24"
+      onClickCapture={(e) => {
+        if (stallSubmitInFlightRef.current) { e.preventDefault(); e.stopPropagation(); }
+      }}
+      onChangeCapture={(e) => {
+        if (stallSubmitInFlightRef.current) e.stopPropagation();
+      }}>
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <h2 className="text-2xl sm:text-3xl font-bold tracking-tight flex items-center gap-2">
@@ -847,6 +875,10 @@ export default function StallInventory({ userRole }: { userRole: UserRole }) {
                 type="checkbox"
                 checked={allowRevenueEstimation}
                 onChange={(e) => {
+                  if (e.target.checked && hasManualStallCount(snap.lines)) {
+                    window.alert(MANUAL_COUNT_ESTIMATION_ERROR);
+                    return;
+                  }
                   setAllowRevenueEstimation(e.target.checked);
                   if (!e.target.checked) setSnap(clearEstimatedStallRemains);
                 }}
@@ -1154,6 +1186,6 @@ export default function StallInventory({ userRole }: { userRole: UserRole }) {
           </div>
         </div>
       )}
-    </div>
+    </fieldset>
   );
 }

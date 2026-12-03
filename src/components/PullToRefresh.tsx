@@ -16,7 +16,7 @@ const PULL_DAMPING = 0.45;
 
 type PullToRefreshProps = {
   children: ReactNode;
-  onRefresh: () => Promise<void>;
+  onRefresh: () => Promise<void | boolean>;
   /** 僅在手機等窄螢幕啟用 */
   enabled?: boolean;
   /** 手機側欄滑動手勢（與下拉重整共用觸控，自動互斥） */
@@ -64,9 +64,9 @@ export default function PullToRefresh({
     setRefreshing(true);
     setHint('重新整理中…');
     try {
-      await onRefreshRef.current();
-      setHint('已更新');
-      window.setTimeout(() => setHint(null), 900);
+      const refreshed = await onRefreshRef.current();
+      setHint(refreshed === false ? '為保留編輯或待同步資料，暫不更新' : '已更新');
+      window.setTimeout(() => setHint(null), refreshed === false ? 2200 : 900);
     } catch {
       setHint('重新整理失敗');
       window.setTimeout(() => setHint(null), 2200);

@@ -41,13 +41,12 @@ it('prepares and commits real counts without requiring estimation because of a h
   });
 });
 
-it('preserves a physical count even with an older timestamp than an estimated alias and consent enabled', () => {
+it('blocks estimation even when an older physical count conflicts with a newer estimated alias', () => {
   const snap = input();
   snap.lines.黑輪.updatedAt = '2026-11-20T11:00:00Z';
   const prepared = prepareStallCountSnapshot(snap, ['s01'], getSupplyItem, true);
-  if (prepared.ok === false) throw new Error(prepared.error);
-  saveSalesRecord('2026-11-20', prepared.snapshot, 'scope:hq');
-  expect(getSalesRecord('2026-11-20', 'scope:hq')!.lines.s01).toMatchObject({ remain: '20', remainSource: 'counted' });
+  expect(prepared.ok).toBe(false);
+  expect(snap.lines.s01.remain).toBe('20');
 });
 
 it('does not refill a manually cleared field from a hidden estimated alias', () => {
@@ -63,13 +62,14 @@ it('does not refill a manually cleared field from a hidden estimated alias', () 
 it('records explicit estimation consent and affected product IDs without relabeling manual counts', () => {
   const snap = input();
   delete snap.lines.黑輪;
+  snap.lines.s01 = { out: '100', remain: '20', remainSource: 'estimated' };
   snap.lines.s02 = { out: '100', remain: '30', remainSource: 'estimated' };
   expect(commitStallInventoryComplete({ orderId: 'physical-test', basisYmd: '2026-11-20',
     completedAt: '2026-11-20T12:00:00Z', recordSnap: snap, stallDaySnap: snap,
     scopeId: 'scope:hq', allowRevenueEstimation: true })).toEqual({ ok: true });
   const saved = getSalesRecord('2026-11-20', 'scope:hq')!;
   expect(saved.countSubmission).toEqual({ policyVersion: 2, submittedAt: '2026-11-20T12:00:00Z',
-    estimationApproved: true, estimatedProductIds: ['s02'] });
-  expect(saved.lines.s01.remainSource).toBe('counted');
+    estimationApproved: true, estimatedProductIds: ['s01', 's02'] });
+  expect(saved.lines.s01.remainSource).toBe('estimated');
   expect(snap.countSubmission).toBeUndefined();
 });

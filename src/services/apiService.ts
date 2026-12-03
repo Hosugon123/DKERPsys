@@ -42,6 +42,16 @@ import { getStoreCode3, setStoreCode3 } from '../lib/storeCodeStorage';
 import * as dataArchive from '../lib/dataArchiveStorage';
 import { roundProcurementQty } from '../lib/stallMath';
 import { RemoteWritePendingError } from '../lib/remoteWritePendingError';
+import { getDataScopeContext } from '../lib/dataScope';
+
+function writeActorKey(): string {
+  const { userId, role, scopeId } = getDataScopeContext();
+  return JSON.stringify([userId, role, scopeId]);
+}
+
+function assertWriteActorUnchanged(actor: string): void {
+  if (writeActorKey() !== actor) throw new Error('登入帳號或所屬店鋪已變更，已停止本次寫入。請保留草稿，回到原帳號確認後再操作。');
+}
 
 export {
   awaitRemotePushIdle,
@@ -69,8 +79,12 @@ async function withUiRemoteStorageWrite<T>(
   fn: () => T | Promise<T>,
   action = '資料儲存',
 ): Promise<T> {
+  const actor = writeActorKey();
   try {
-    return await withRemoteStorageWriteDeferPush(fn);
+    return await withRemoteStorageWriteDeferPush(() => {
+      assertWriteActorUnchanged(actor);
+      return fn();
+    });
   } catch (error) {
     reportUserError({
       title: '資料儲存失敗',
@@ -90,13 +104,18 @@ async function withUiRemoteStorageWriteNow<T>(
   action = '資料儲存',
   dirtyKeys?: readonly DongshanStorageKey[],
 ): Promise<T> {
+  const actor = writeActorKey();
   try {
     assertRemoteStorageWritable();
     if (getStorageMode() !== 'remote') {
-      return await withRemoteStorageWrite(fn);
+      return await withRemoteStorageWrite(() => {
+        assertWriteActorUnchanged(actor);
+        return fn();
+      });
     }
 
     await awaitRemotePushIdle();
+    assertWriteActorUnchanged(actor);
     const before = serializeDongshanDataBundle();
     let out: T;
     try {
@@ -269,8 +288,12 @@ export const orders = {
   async updateEditableOrderLinesById(
     id: string,
     nextLines: orderHistory.OrderHistoryLine[],
+    expectedRevisionMs?: number,
   ): Promise<orderHistory.UpdateEditableOrderLinesResult> {
     return withUiRemoteStorageWrite(() => {
+      if (expectedRevisionMs !== undefined && orderHistory.getOrderStorageRevisionMs(id) !== expectedRevisionMs) {
+        return { ok: false, reason: 'stale_revision' };
+      }
       const res = orderHistory.updateEditableOrderLinesById(id, nextLines);
       if (res.ok) stallInventory.syncStallOutAfterOrderLinesChanged(id);
       return res;
@@ -279,8 +302,14 @@ export const orders = {
   async adminPatchOrderLineUnitPricesById(
     id: string,
     nextLines: orderHistory.OrderHistoryLine[],
-  ): Promise<orderHistory.AdminPatchOrderUnitPricesResult> {
-    return withUiRemoteStorageWrite(() => orderHistory.adminPatchOrderLineUnitPricesById(id, nextLines), '更正訂單批價');
+    expectedRevisionMs?: number,
+  ): Promise<orderHistory.AdminPatchOrderUnitPricesResult | { ok: false; reason: 'stale_revision' }> {
+    return withUiRemoteStorageWrite(() => {
+      if (expectedRevisionMs !== undefined && orderHistory.getOrderStorageRevisionMs(id) !== expectedRevisionMs) {
+        return { ok: false, reason: 'stale_revision' };
+      }
+      return orderHistory.adminPatchOrderLineUnitPricesById(id, nextLines);
+    }, '更正訂單批價');
   },
   async appendProcurementOrderEntry(params: {
     lines: orderHistory.OrderHistoryLine[];
@@ -446,8 +475,12 @@ export const orders = {
   async updateStallCountSnapshotByOrderId(
     orderId: string,
     snapshot: import('../lib/salesRecordStorage').SalesRecordDaySnapshot,
+    expectedRevisionMs?: number,
   ): Promise<orderHistory.UpdateStallSnapshotResult> {
     const res = await withUiRemoteStorageWriteNow(() => {
+      if (expectedRevisionMs !== undefined && orderHistory.getOrderStorageRevisionMs(orderId) !== expectedRevisionMs) {
+        return { ok: false, reason: 'stale_revision' } as const;
+      }
       const inner = orderHistory.updateStallCountSnapshotByOrderId(orderId, snapshot);
       if (inner.ok) stallInventory.syncBasisDayFromOrderSnapshot(orderId);
       return inner;

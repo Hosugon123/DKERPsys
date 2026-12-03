@@ -3,7 +3,7 @@ import * as credentialStorage from './credentialStorage';
 import { ensurePrimarySuperAdminAccount, listSystemUsers, type SystemUserRole } from './systemUsersStorage';
 import { setLocalStorageItemWithQuotaRecovery } from './localStorageGuard';
 
-const SESSION_KEY = 'dongshan_session_v1';
+export const AUTH_SESSION_STORAGE_KEY = 'dongshan_session_v1';
 
 export const AUTH_SESSION_CHANGED_EVENT = 'dongshanAuthSessionChanged';
 
@@ -26,7 +26,7 @@ function dispatchChanged(): void {
 
 export function readSession(): AuthSession | null {
   try {
-    const raw = localStorage.getItem(SESSION_KEY);
+    const raw = localStorage.getItem(AUTH_SESSION_STORAGE_KEY);
     if (raw === cachedSessionRaw) return cachedSession ? { ...cachedSession } : null;
     if (!raw) {
       cachedSessionRaw = raw;
@@ -70,14 +70,14 @@ export function writeSession(session: AuthSession): void {
     role: session.role,
   };
   const raw = JSON.stringify(body);
-  setLocalStorageItemWithQuotaRecovery(SESSION_KEY, raw);
+  setLocalStorageItemWithQuotaRecovery(AUTH_SESSION_STORAGE_KEY, raw);
   cachedSessionRaw = raw;
   cachedSession = { ...body };
   dispatchChanged();
 }
 
 export function clearSession(options: { notify?: boolean } = {}): void {
-  localStorage.removeItem(SESSION_KEY);
+  localStorage.removeItem(AUTH_SESSION_STORAGE_KEY);
   cachedSessionRaw = null;
   cachedSession = null;
   if (options.notify ?? true) dispatchChanged();

@@ -29,6 +29,38 @@ beforeEach(() => {
 });
 
 describe('physical count is the default, revenue estimates require consent', () => {
+  it.each(['0', '20', '12.25'])('rejects estimation with a physical remain=%s before any write, even with consent', remain => {
+    const input = snapshot(remain, 'counted');
+    input.lines.s02 = { out: '100', remain: '30', remainSource: 'estimated' };
+    const before = JSON.stringify(input);
+    const stored = localStorage.getItem('dongshan_franchise_mgmt_orders_v1');
+    const prepared = prepareStallCountSnapshot(input, ['s01', 's02'], item, true);
+    expect(prepared).toMatchObject({ ok: false, error: expect.stringContaining('不能使用營業額推估') });
+    for (const allowRevenueEstimation of [false, true]) {
+      expect(commitStallInventoryComplete({ orderId: 'test-count', basisYmd: '2026-11-13',
+        completedAt: '2026-11-13T15:00:00Z', recordSnap: input, stallDaySnap: input,
+        scopeId: 'scope:hq', allowRevenueEstimation })).toEqual({ ok: false, reason: 'manual_count_estimation_conflict' });
+    }
+    expect(JSON.stringify(input)).toBe(before);
+    expect(localStorage.getItem('dongshan_franchise_mgmt_orders_v1')).toBe(stored);
+    expect(getSalesRecord('2026-11-13', 'scope:hq')).toBeNull();
+  });
+
+  it('treats unmarked legacy counts as manual and ignores imported out quantities', () => {
+    expect(prepareStallCountSnapshot(snapshot('0'), ['s01'], item, true).ok).toBe(false);
+    expect(prepareStallCountSnapshot(snapshot(''), ['s01'], item, true).ok).toBe(true);
+  });
+
+  it.each([true, false])('rejects mixed modes across the two completion snapshots, manualRecord=%s', manualRecord => {
+    const manual = snapshot('0', 'counted');
+    const estimated = snapshot('50', 'estimated');
+    expect(commitStallInventoryComplete({ orderId: 'test-count', basisYmd: '2026-11-13',
+      completedAt: '2026-11-13T15:00:00Z', recordSnap: manualRecord ? manual : estimated,
+      stallDaySnap: manualRecord ? estimated : manual, scopeId: 'scope:hq',
+      allowRevenueEstimation: true })).toEqual({ ok: false, reason: 'manual_count_estimation_conflict' });
+    expect(getSalesRecord('2026-11-13', 'scope:hq')).toBeNull();
+  });
+
   it.each(['1', '99999'])('leaves counted quantities unchanged with revenue=%s, including in sales and last-week references', revenue => {
     const input = { ...snapshot('20', 'counted'), actualRevenue: revenue };
     const result = prepareStallCountSnapshot(input, ['s01'], item, false);

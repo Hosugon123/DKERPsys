@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Receipt, Search, Package, ChevronDown, ChevronUp, Store, Minus, Plus, CalendarDays } from 'lucide-react';
 import type { UserRole } from './Orders';
 import {
@@ -52,7 +52,7 @@ import { HQ_SCOPE_ID } from '../lib/dataScope';
 import { useUnsavedWorkBlock } from '../hooks/useUnsavedWorkBlock';
 import { useStorageRevisionGuard } from '../hooks/useStorageRevisionGuard';
 import { usePersistWorkDraft, useRestoreWorkDraft } from '../hooks/useWorkDraft';
-import { WORK_DRAFT_IDS, clearWorkDraft } from '../lib/workDraftStorage';
+import { WORK_DRAFT_IDS, clearWorkDraft, getWorkDraftOwnerKey, saveWorkDraft } from '../lib/workDraftStorage';
 
 function money(n: number) {
   return n.toLocaleString('zh-TW', { maximumFractionDigits: 1 });
@@ -165,7 +165,7 @@ function formatStallBumpedQty(n: number): string {
   return t === '' ? '0' : t;
 }
 
-function resolveRecordSnapshot(order: OrderHistoryEntry) {
+function resolveRecordSnapshot(order: Pick<OrderHistoryEntry, 'stallCountSnapshot' | 'stallCountBasisYmd' | 'scopeId' | 'actorUserId'>) {
   if (order.stallCountSnapshot) {
     return mergeSalesRecordWithCatalog(order.stallCountSnapshot);
   }
@@ -181,12 +181,25 @@ type SalesRecordStallEditDraft = {
   orderId: string;
   draft: SalesRecordDaySnapshot;
   orderDateDraftYmd: string;
+  sourceRevisionMs?: number;
 };
+
+function draftRevisionMatchesStorage(draft: SalesRecordStallEditDraft): boolean {
+  const revision = draft.sourceRevisionMs;
+  const order = readMergedOrderByIdFromStores(draft.orderId);
+  return typeof revision === 'number' && Number.isFinite(revision) && revision >= 0 &&
+    Boolean(order && resolveRecordSnapshot(order)) && revision === getOrderStorageRevisionMs(draft.orderId);
+}
 
 export default function SalesRecord({ userRole }: { userRole: UserRole }) {
   const restoredStallEdit = useRestoreWorkDraft<SalesRecordStallEditDraft>(
     WORK_DRAFT_IDS.salesRecordStallEdit,
   );
+  const [draftOwner] = useState(getWorkDraftOwnerKey);
+  const [draftConflict, setDraftConflict] = useState<SalesRecordStallEditDraft | null>(() =>
+    restoredStallEdit && !draftRevisionMatchesStorage(restoredStallEdit) ? restoredStallEdit : null,
+  );
+  const [sourceRevisionMs, setSourceRevisionMs] = useState<number | undefined>(restoredStallEdit?.sourceRevisionMs);
   const isSuperAdmin = userRole === 'admin';
   const supplyItems = useSupplyCatalogItems(userRole);
   const supplyRetailView = userRoleToSupplyRetailView(userRole);
@@ -204,6 +217,12 @@ export default function SalesRecord({ userRole }: { userRole: UserRole }) {
   const [orderDateError, setOrderDateError] = useState<string | null>(null);
   const [orderDateSaving, setOrderDateSaving] = useState(false);
   const [stallSaveBusy, setStallSaveBusy] = useState(false);
+  const saveInFlightRef = useRef(false);
+  // A revision callback can run before React commits its replacement snapshot.
+  const revisionRefreshPendingRef = useRef(false);
+  useLayoutEffect(() => {
+    revisionRefreshPendingRef.current = false;
+  }, [stallEditDraft]);
   const [page, setPage] = useState(1);
 
   const refreshOrders = useCallback(async () => {
@@ -229,6 +248,7 @@ export default function SalesRecord({ userRole }: { userRole: UserRole }) {
   }, [refreshOrders]);
 
   const exitStallEdit = useCallback(() => {
+    if (saveInFlightRef.current) return;
     clearWorkDraft(WORK_DRAFT_IDS.salesRecordStallEdit);
     setStallEditId(null);
     setStallEditDraft(null);
@@ -241,11 +261,20 @@ export default function SalesRecord({ userRole }: { userRole: UserRole }) {
 
   useEffect(() => {
     if (!restoredStallEdit) return;
+    if (!draftRevisionMatchesStorage(restoredStallEdit)) {
+      setDraftConflict(restoredStallEdit);
+      return;
+    }
     setStallEditId(restoredStallEdit.orderId);
     setExpandedId(restoredStallEdit.orderId);
     setStallEditDraft(restoredStallEdit.draft);
     setOrderDateDraftYmd(restoredStallEdit.orderDateDraftYmd);
+    setSourceRevisionMs(restoredStallEdit.sourceRevisionMs);
   }, [restoredStallEdit]);
+
+  useEffect(() => {
+    if (draftConflict) saveWorkDraft(WORK_DRAFT_IDS.salesRecordStallEdit, draftConflict, draftOwner);
+  }, [draftConflict, draftOwner]);
 
   useEffect(() => {
     if (stallEditId && expandedId !== stallEditId) {
@@ -345,18 +374,19 @@ export default function SalesRecord({ userRole }: { userRole: UserRole }) {
 
   useUnsavedWorkBlock(
     WORK_DRAFT_IDS.salesRecordStallEdit,
-    stallEditId !== null,
+    stallEditId !== null || draftConflict !== null,
     '銷售紀錄・調整盤點',
   );
 
   usePersistWorkDraft(
     WORK_DRAFT_IDS.salesRecordStallEdit,
-    {
+    draftConflict ?? {
       orderId: stallEditId!,
       draft: stallEditDraft!,
       orderDateDraftYmd,
+      sourceRevisionMs,
     },
-    stallEditId !== null && stallEditDraft !== null,
+    draftConflict !== null || (stallEditId !== null && stallEditDraft !== null),
   );
 
   const readStallEditRevisionMs = useCallback(
@@ -364,33 +394,42 @@ export default function SalesRecord({ userRole }: { userRole: UserRole }) {
     [stallEditId],
   );
 
+  const reloadStallEditFromStorage = () => {
+    if (!stallEditId || saveInFlightRef.current || draftConflict) return false;
+    const order = readMergedOrderByIdFromStores(stallEditId);
+    if (!order) return false;
+    const snap = resolveRecordSnapshot(order);
+    if (!snap) return false;
+    revisionRefreshPendingRef.current = true;
+    setSourceRevisionMs(getOrderStorageRevisionMs(stallEditId));
+    setStallEditDraft(
+      mergeSalesRecordWithCatalog(
+        JSON.parse(JSON.stringify(snap)) as SalesRecordDaySnapshot,
+      ),
+    );
+    setOrderDateDraftYmd(effectiveOrderDateYmd(order));
+    setStallEditError(null);
+    return true;
+  };
+
   const { canWriteWithoutStaleOverwrite, noteWriteSucceeded } = useStorageRevisionGuard({
-    active: stallEditId !== null && !stallSaveBusy,
+    active: stallEditId !== null,
     readRevisionMs: readStallEditRevisionMs,
-    onStorageNewer: () => {
-      if (!stallEditId) return;
-      const order = orders.find((o) => o.id === stallEditId);
-      if (!order) return;
-      const snap = resolveRecordSnapshot(order);
-      if (!snap) return;
-      setStallEditDraft(
-        mergeSalesRecordWithCatalog(
-          JSON.parse(JSON.stringify(snap)) as SalesRecordDaySnapshot,
-        ),
-      );
-      setOrderDateDraftYmd(effectiveOrderDateYmd(order));
-      setStallEditError(null);
-    },
+    onStorageNewer: reloadStallEditFromStorage,
     extraEvents: ['orderHistoryUpdated', 'franchiseManagementOrdersUpdated'],
   });
 
   const startStallEdit = (order: OrderHistoryEntry) => {
-    const snap = resolveRecordSnapshot(order);
+    if (saveInFlightRef.current || draftConflict) return;
+    const current = readMergedOrderByIdFromStores(order.id);
+    if (!current) return;
+    const snap = resolveRecordSnapshot(current);
     if (!snap) return;
     setStallEditError(null);
     setOrderDateError(null);
     setOrderDatePickerOpen(false);
-    setOrderDateDraftYmd(effectiveOrderDateYmd(order));
+    setOrderDateDraftYmd(effectiveOrderDateYmd(current));
+    setSourceRevisionMs(getOrderStorageRevisionMs(order.id));
     setStallEditId(order.id);
     setStallEditDraft(
       mergeSalesRecordWithCatalog(JSON.parse(JSON.stringify(snap)) as SalesRecordDaySnapshot)
@@ -398,28 +437,37 @@ export default function SalesRecord({ userRole }: { userRole: UserRole }) {
   };
 
   const applyOrderDateEdit = (orderId: string) => {
+    if (saveInFlightRef.current || revisionRefreshPendingRef.current) return;
     if (!orderDateDraftYmd.trim()) {
       setOrderDateError('請選擇訂單日期。');
       return;
     }
     setOrderDateError(null);
+    saveInFlightRef.current = true;
     setOrderDateSaving(true);
     void (async () => {
-      const res = await ordersApi.updateOrderDateYmdByOrderId(orderId, orderDateDraftYmd);
-      setOrderDateSaving(false);
-      if (res.ok === true) {
-        setOrderDatePickerOpen(false);
-        refreshOrders();
-        return;
+      try {
+        const res = await ordersApi.updateOrderDateYmdByOrderId(orderId, orderDateDraftYmd);
+        if (res.ok === true) {
+          setOrderDatePickerOpen(false);
+          await refreshOrders();
+          return;
+        }
+        if (res.reason === 'invalid_date') setOrderDateError('日期格式不正確。');
+        else setOrderDateError('找不到此訂單，無法變更日期。');
+      } catch (error) {
+        setOrderDateError(error instanceof Error ? error.message : '訂單日期儲存失敗，請重試。');
+      } finally {
+        saveInFlightRef.current = false;
+        setOrderDateSaving(false);
       }
-      if (res.reason === 'invalid_date') setOrderDateError('日期格式不正確。');
-      else setOrderDateError('找不到此訂單，無法變更日期。');
     })();
   };
 
   const saveStallEdit = (orderId: string) => {
-    if (!stallEditDraft) return;
-    if (!canWriteWithoutStaleOverwrite()) {
+    if (saveInFlightRef.current || revisionRefreshPendingRef.current || draftConflict || !stallEditDraft) return;
+    if (sourceRevisionMs !== getOrderStorageRevisionMs(orderId) || !canWriteWithoutStaleOverwrite()) {
+      reloadStallEditFromStorage();
       setStallEditError('雲端已更新此單資料，畫面已同步；請確認後再儲存。');
       return;
     }
@@ -443,11 +491,17 @@ export default function SalesRecord({ userRole }: { userRole: UserRole }) {
       revenueGapReason: (stallEditDraft.revenueGapReason ?? '').trim(),
       updatedAt: new Date().toISOString(),
     };
+    saveInFlightRef.current = true;
     setStallSaveBusy(true);
     void (async () => {
       try {
-        const res: UpdateStallSnapshotResult = await ordersApi.updateStallCountSnapshotByOrderId(orderId, next);
+        const res: UpdateStallSnapshotResult = await ordersApi.updateStallCountSnapshotByOrderId(orderId, next, sourceRevisionMs);
         if (res.ok === false) {
+          if (res.reason === 'stale_revision') {
+            setDraftConflict({ orderId, draft: stallEditDraft, orderDateDraftYmd, sourceRevisionMs });
+            setStallEditError('此單已更新，未寫入舊盤點；原草稿已保留。');
+            return;
+          }
           if (res.reason === 'not_found') setStallEditError('找不到此訂單。');
           else setStallEditError('此單無盤點押記，無法儲存。');
           return;
@@ -471,14 +525,19 @@ export default function SalesRecord({ userRole }: { userRole: UserRole }) {
           ),
         );
         await refreshOrders();
+        saveInFlightRef.current = false;
         exitStallEdit();
+      } catch (error) {
+        setStallEditError(error instanceof Error ? error.message : '盤點儲存失敗，請重試。');
       } finally {
+        saveInFlightRef.current = false;
         setStallSaveBusy(false);
       }
     })();
   };
 
   const bumpStallLineValue = (itemId: string, field: 'out' | 'remain', delta: number) => {
+    if (saveInFlightRef.current) return;
     setStallEditDraft((prev) => {
       if (!prev) return prev;
       const current = stallQtyEffectiveNum(prev.lines[itemId]?.[field]);
@@ -500,6 +559,7 @@ export default function SalesRecord({ userRole }: { userRole: UserRole }) {
   };
 
   const setStallLineQtyInput = (itemId: string, field: 'out' | 'remain', raw: string) => {
+    if (saveInFlightRef.current) return;
     const next = sanitizeStallQtyTyping(raw);
     setStallEditDraft((prev) => {
       if (!prev) return prev;
@@ -520,7 +580,18 @@ export default function SalesRecord({ userRole }: { userRole: UserRole }) {
   };
 
   return (
-    <div className="space-y-6 pb-24 max-w-[1400px] mx-auto">
+    <fieldset disabled={stallSaveBusy || orderDateSaving || draftConflict !== null} className="min-w-0 border-0 p-0 space-y-6 pb-24 max-w-[1400px] mx-auto">
+      {draftConflict && (
+        <section role="alert" className="border border-amber-600 bg-amber-950/20 p-4 text-amber-100">
+          <h3 className="font-semibold">盤點草稿版本衝突</h3>
+          <p>訂單 {draftConflict.orderId} 的原草稿已保留，未套用或寫入目前資料。</p>
+          <p>草稿版本：{draftConflict.sourceRevisionMs ?? '未記錄'}；目前版本：{getOrderStorageRevisionMs(draftConflict.orderId)}</p>
+          <details className="mt-2">
+            <summary>保留草稿內容</summary>
+            <pre className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap break-words text-xs">{JSON.stringify(draftConflict, null, 2)}</pre>
+          </details>
+        </section>
+      )}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <h2 className="text-3xl font-bold tracking-tight flex items-center gap-2">
@@ -928,8 +999,11 @@ export default function SalesRecord({ userRole }: { userRole: UserRole }) {
                                 <button
                                   type="button"
                                   onClick={() => {
+                                    if (saveInFlightRef.current) return;
+                                    const current = readMergedOrderByIdFromStores(order.id);
+                                    if (!current) return;
                                     setOrderDateError(null);
-                                    setOrderDateDraftYmd(effectiveOrderDateYmd(order));
+                                    setOrderDateDraftYmd(effectiveOrderDateYmd(current));
                                     setOrderDatePickerOpen(true);
                                   }}
                                   className="py-1.5 px-3 rounded-lg border border-amber-600/40 bg-amber-950/30 text-amber-200 text-sm font-medium hover:bg-amber-900/40"
@@ -1495,6 +1569,6 @@ export default function SalesRecord({ userRole }: { userRole: UserRole }) {
           </div>
         </div>
       )}
-    </div>
+    </fieldset>
   );
 }

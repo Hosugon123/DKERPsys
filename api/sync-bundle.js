@@ -279,6 +279,15 @@ export default async function handler(req, res) {
       const stored = await perf.time('json_parse', async () => parseJsonBodyMaybe(raw));
       if (raw != null && !isValidSnapshot(stored)) throw new Error('Stored cloud bundle is invalid; writes must remain blocked until recovery');
       const response = { ok: true, bundle: isValidBundle(stored) ? stored : emptyBundle() };
+      const revision = readUpdatedAt(response.bundle);
+      if (revision > 0) {
+        const etag = `"dongshan-${revision}"`;
+        res.setHeader('ETag', etag);
+        if (req.headers['if-none-match'] === etag) {
+          statusCode = 304;
+          return res.status(304).end();
+        }
+      }
       statusCode = 200;
       return res.status(200).json(req.headers['x-dongshan-sync-encoding'] === SYNC_ENCODING
         ? encodeSyncResponse(response) : response);

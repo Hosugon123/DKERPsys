@@ -4,6 +4,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useId,
   type ChangeEvent,
   type FC,
   type KeyboardEvent,
@@ -11,6 +12,7 @@ import {
   type ReactNode,
   type TouchEvent as ReactTouchEvent,
 } from 'react';
+import { useUnsavedWorkBlock } from '../hooks/useUnsavedWorkBlock';
 import {
   Plus,
   Trash2,
@@ -134,6 +136,8 @@ type EditableCellProps = {
 
 function EditableCell({ value, kind, placeholder, onSave, className, ariaLabel }: EditableCellProps) {
   const [local, setLocal] = useState(value);
+  const editorId = useId();
+  useUnsavedWorkBlock(`cost-cell-${editorId}`, local !== value, '成本表欄位');
   useEffect(() => {
     setLocal(value);
   }, [value]);
@@ -536,6 +540,8 @@ export default function CostStructureTable() {
   const [colPercents, setColPercents] = useState<number[]>([]);
   const [columnLayoutEditMode, setColumnLayoutEditMode] = useState(false);
   const [layoutDraft, setLayoutDraft] = useState<number[] | null>(null);
+  useUnsavedWorkBlock('cost-structure-edit',
+    columnDialog.open || itemDialogOpen || columnLayoutEditMode, '成本表編輯');
   const tableWrapRef = useRef<HTMLDivElement>(null);
   const bottomScrollRef = useRef<HTMLDivElement>(null);
   const tableElRef = useRef<HTMLTableElement>(null);
@@ -1077,6 +1083,8 @@ const Row: FC<RowProps> = ({
   onToggleDetail,
 }) => {
   const [confirmDel, setConfirmDel] = useState(false);
+  const [categoryEditing, setCategoryEditing] = useState(false);
+  useUnsavedWorkBlock(`cost-category-${item.id}`, categoryEditing, '成本表分類');
   const detailColSpan = 4 + columns.length + 1;
   const missingFields = itemMissingCoreFields(item, coreCols);
   const isIncomplete = missingFields.length > 0;
@@ -1132,9 +1140,11 @@ const Row: FC<RowProps> = ({
             list={`cat-${item.id}`}
             defaultValue={item.category ?? ''}
             placeholder="（未分類）"
-            onBlur={(e) =>
+            onFocus={() => setCategoryEditing(true)}
+            onBlur={(e) => {
               void products.cost.updateCostItem(item.id, { category: e.target.value || null })
-            }
+                .finally(() => setCategoryEditing(false));
+            }}
             className="min-h-10 w-full rounded-md border border-transparent bg-transparent px-2 py-2 text-sm text-zinc-300 placeholder-zinc-600 hover:border-zinc-700 focus:border-amber-600 focus:outline-none"
           />
           <datalist id={`cat-${item.id}`}>

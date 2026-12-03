@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type Mutab
 import { Search, Tags, Plus, Trash2, Save } from 'lucide-react';
 import { useUnsavedWorkBlock } from '../hooks/useUnsavedWorkBlock';
 import { usePersistWorkDraftEffect, useRestoreWorkDraft } from '../hooks/useWorkDraft';
-import { WORK_DRAFT_IDS, clearWorkDraft, saveWorkDraft } from '../lib/workDraftStorage';
+import { WORK_DRAFT_IDS, clearWorkDraft, getWorkDraftOwnerKey, saveWorkDraft } from '../lib/workDraftStorage';
 import {
   CATEGORY_CHIPS,
   getBaseSupplyItem,
@@ -17,6 +17,10 @@ import { isCustomItemId, type ItemOverride } from '../lib/userCatalogState';
 import { products } from '../services/apiService';
 import { cn } from '../lib/utils';
 
+function assertCatalogOwner(owner: string): void {
+  if (getWorkDraftOwnerKey() !== owner) throw new Error('登入帳號或店鋪已變更，已停止後續品項寫入。');
+}
+
 async function commitBaseFromForm(
   id: string,
   p: {
@@ -28,11 +32,13 @@ async function commitBaseFromForm(
     category: ItemCategory;
     franchiseeSelfSuppliedForPayable: boolean;
     retail: string;
-  }
+  },
+  owner = getWorkDraftOwnerKey(),
 ) {
   const b = getBaseSupplyItem(id);
   if (!b) return;
   const st = await products.catalog.loadUserCatalogState();
+  assertCatalogOwner(owner);
   const name = p.name.trim() || b.name;
   const priceN = Math.round((Number.parseFloat(p.price) || 0) * 100) / 100;
   if (priceN < 0) return;
@@ -114,8 +120,10 @@ async function persistPieceUnitOnly(item: SupplyItem, unitValue: string, isCusto
 async function persistCatalogRowFromSnapshot(
   id: string,
   item: SupplyItem | null,
-  f: CatalogRowForm
+  f: CatalogRowForm,
+  owner = getWorkDraftOwnerKey(),
 ): Promise<void> {
+  assertCatalogOwner(owner);
   if (isDraftCatalogRowId(id)) {
     const priceN = Math.round((Number.parseFloat(f.price) || 0) * 100) / 100;
     if (priceN < 0) return;
@@ -126,6 +134,7 @@ async function persistCatalogRowFromSnapshot(
       category: f.category,
       tag: f.tag.trim() || undefined,
     });
+    assertCatalogOwner(owner);
     const defaultR = Math.min(1_000_000, Math.round(priceN * 1.45 * 100) / 100);
     const retailParsed = Number.parseFloat(f.retail);
     const retailN = Number.isFinite(retailParsed)
@@ -184,7 +193,7 @@ async function persistCatalogRowFromSnapshot(
     }
     await products.catalog.updateCustomItem(item.id, patch);
   } else {
-    await commitBaseFromForm(item.id, f);
+    await commitBaseFromForm(item.id, f, owner);
   }
 }
 
@@ -239,9 +248,14 @@ export default function ItemCatalogSettings({ embedded, retailOnly }: Props) {
     () => restoredCatalog?.snapshots ?? null,
   );
   const [savingCatalog, setSavingCatalog] = useState(false);
+  const savingCatalogRef = useRef(false);
+  const [draftOwner] = useState(getWorkDraftOwnerKey);
+  const [catalogSaveError, setCatalogSaveError] = useState<string | null>(null);
   const snapshotGettersRef = useRef<Map<string, () => CatalogRowForm>>(new Map());
+  const [draftRevision, setDraftRevision] = useState(0);
 
   const markRowDirty = useCallback((id: string) => {
+    setDraftRevision(value => value + 1);
     setDirtyIds((prev) => {
       if (prev.has(id)) return prev;
       const next = new Set(prev);
@@ -307,7 +321,7 @@ export default function ItemCatalogSettings({ embedded, retailOnly }: Props) {
   usePersistWorkDraftEffect(
     WORK_DRAFT_IDS.itemCatalogDeferred,
     canSaveCatalog,
-    () => {
+    (owner) => {
       const snapshots: Record<string, CatalogRowForm> = {};
       for (const id of dirtyIds) {
         const fn = snapshotGettersRef.current.get(id);
@@ -318,9 +332,9 @@ export default function ItemCatalogSettings({ embedded, retailOnly }: Props) {
         pendingDeleteIds: [...pendingDeleteIds],
         draftNewKeys,
         snapshots,
-      });
+      }, owner);
     },
-    [dirtyIdsKey, pendingDeleteIdsKey, draftNewKeys],
+    [dirtyIdsKey, pendingDeleteIdsKey, draftNewKeys, draftRevision],
     400,
   );
 
@@ -331,26 +345,38 @@ export default function ItemCatalogSettings({ embedded, retailOnly }: Props) {
   }, [restoredSnapshots]);
 
   const handleSaveCatalog = useCallback(async () => {
-    if (!deferSaveCatalog || savingCatalog) return;
+    if (!deferSaveCatalog || savingCatalogRef.current) return;
     if (dirtyIds.size === 0 && pendingDeleteIds.size === 0 && draftNewKeys.length === 0) return;
+    const assertOwner = () => {
+      if (getWorkDraftOwnerKey() !== draftOwner) throw new Error('登入帳號或店鋪已變更，已停止後續品項寫入；原帳號草稿仍保留。');
+    };
+    savingCatalogRef.current = true;
     setSavingCatalog(true);
+    setCatalogSaveError(null);
     try {
+      assertOwner();
       const itemsBaseline = getAllSupplyItems('headquarter');
       const idsPersist = [...dirtyIds].filter((id) => !pendingDeleteIds.has(id));
-      for (const id of idsPersist) {
+      const updates = idsPersist.map(id => {
         const snapFn = snapshotGettersRef.current.get(id);
-        if (!snapFn) continue;
+        if (!snapFn) throw new Error('部分品項的編輯草稿無法讀取，已停止儲存，請保留頁面並確認。');
         const f = snapFn();
         const rowItem = isDraftCatalogRowId(id)
           ? null
           : itemsBaseline.find((x) => x.id === id) ?? null;
-        await persistCatalogRowFromSnapshot(id, rowItem, f);
+        return { id, rowItem, f };
+      });
+      for (const { id, rowItem, f } of updates) {
+        assertOwner();
+        await persistCatalogRowFromSnapshot(id, rowItem, f, draftOwner);
       }
       for (const id of pendingDeleteIds) {
+        assertOwner();
         if (isCustomItemId(id)) {
           await products.catalog.removeCustomItem(id);
         } else {
           await products.catalog.clearSupplyItemOverride(id);
+          assertOwner();
           await products.catalog.hideBaseItem(id);
         }
       }
@@ -358,15 +384,18 @@ export default function ItemCatalogSettings({ embedded, retailOnly }: Props) {
       setDirtyIds(new Set());
       setPendingDeleteIds(new Set());
       setDeleteArmedId(null);
-      clearWorkDraft(WORK_DRAFT_IDS.itemCatalogDeferred);
+      clearWorkDraft(WORK_DRAFT_IDS.itemCatalogDeferred, draftOwner);
       snapshotGettersRef.current.clear();
       setV((x) => x + 1);
       const nextSt = await products.catalog.loadUserCatalogState();
       setSt(nextSt);
+    } catch (error) {
+      setCatalogSaveError((error instanceof Error ? error.message : '儲存失敗。') + ' 部分品項可能已儲存，未完成草稿仍保留，請核對後重試。');
     } finally {
+      savingCatalogRef.current = false;
       setSavingCatalog(false);
     }
-  }, [deferSaveCatalog, savingCatalog, dirtyIds, pendingDeleteIds, draftNewKeys.length]);
+  }, [deferSaveCatalog, dirtyIds, pendingDeleteIds, draftNewKeys.length, draftOwner]);
 
   const onDeleteForId = useCallback(
     (id: string) => {
@@ -405,7 +434,8 @@ export default function ItemCatalogSettings({ embedded, retailOnly }: Props) {
   );
 
   return (
-    <div className={cn('space-y-4 max-w-5xl mx-auto', embedded ? 'pb-4' : 'pb-8')}>
+    <fieldset disabled={savingCatalog} className={cn('min-w-0 space-y-4 max-w-5xl mx-auto', embedded ? 'pb-4' : 'pb-8')}>
+      {catalogSaveError && <p role="alert" className="text-sm text-rose-300">{catalogSaveError}</p>}
       {!embedded && (
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
           <div>
@@ -557,7 +587,7 @@ export default function ItemCatalogSettings({ embedded, retailOnly }: Props) {
                         hasOverride={false}
                         deleteArmed={deleteArmedId === draftItem.id}
                         deferSave
-                        restoredForm={restoredSnapshots?.[draftItem.id]}
+                        restoredForm={snapshotGettersRef.current.get(draftItem.id)?.() ?? restoredSnapshots?.[draftItem.id]}
                         snapshotGettersRef={snapshotGettersRef}
                         markRowDirty={markRowDirty}
                         onPatchBase={() => {}}
@@ -576,7 +606,7 @@ export default function ItemCatalogSettings({ embedded, retailOnly }: Props) {
                     hasOverride={isCustomItemId(it.id) || Boolean(overrideOnly[it.id])}
                     deleteArmed={deleteArmedId === it.id}
                     deferSave={deferSaveCatalog}
-                    restoredForm={restoredSnapshots?.[it.id]}
+                    restoredForm={(dirtyIds.has(it.id) ? snapshotGettersRef.current.get(it.id)?.() : undefined) ?? restoredSnapshots?.[it.id]}
                     snapshotGettersRef={snapshotGettersRef}
                     markRowDirty={markRowDirty}
                     onPatchBase={(f) => void commitBaseFromForm(it.id, f)}
@@ -595,7 +625,7 @@ export default function ItemCatalogSettings({ embedded, retailOnly }: Props) {
           </p>
         )}
       </div>
-    </div>
+    </fieldset>
   );
 }
 
@@ -749,9 +779,8 @@ function ItemRow({
       franchiseeSelfSuppliedForPayable,
       retail,
     }));
-    return () => {
-      snapshotGettersRef.current.delete(item.id);
-    };
+    // Filtering unmounts rows, but their last snapshot must remain saveable.
+    // A remounted row replaces this getter; successful save clears the map.
   }, [
     deferSave,
     snapshotGettersRef,

@@ -255,7 +255,7 @@ export function mergeDongshanBundlesLocalWinsDirty(
     }
     if (dirty.has(k)) {
       if (local.keys?.[k] !== undefined) keys[k] = local.keys[k] ?? null;
-    } else if ((keys[k] == null || keys[k] === '') && local.keys?.[k] != null) {
+    } else if (!Object.prototype.hasOwnProperty.call(cloud.keys ?? {}, k) && local.keys?.[k] != null) {
       keys[k] = local.keys[k] ?? null;
     }
   }

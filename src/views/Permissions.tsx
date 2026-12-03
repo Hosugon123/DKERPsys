@@ -1,5 +1,6 @@
 import { UserPlus, Search, ShieldAlert, Store, Users, Edit, KeyRound, X, Hash, Trash2 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useUnsavedWorkBlock } from '../hooks/useUnsavedWorkBlock';
 import type { UserRole } from './Orders';
 import { accounts, storeSettings } from '../services/apiService';
 import type { EmployeeOrgType, SystemUser, SystemUserRole, SystemUserStatus } from '../lib/systemUsersStorage';
@@ -89,6 +90,8 @@ export default function Permissions({
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [editing, setEditing] = useState<SystemUser | null>(null);
   const [storeDraft, setStoreDraft] = useState('001');
+  const [storeDirty, setStoreDirty] = useState(false);
+  const storeDirtyRef = useRef(false);
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState<RoleFilter>('all');
 
@@ -125,6 +128,9 @@ export default function Permissions({
   const [pwdResetNew2, setPwdResetNew2] = useState('');
   const [pwdResetErr, setPwdResetErr] = useState<string | null>(null);
   const [pwdResetBusy, setPwdResetBusy] = useState(false);
+  useUnsavedWorkBlock('permissions-editor',
+    storeDirty || isAddModalOpen || editing !== null || pwdResetFor !== null,
+    '權限與店號設定');
 
   const isEditingPrimarySuper = useMemo(() => isPrimarySuperUser(editing), [editing]);
 
@@ -149,11 +155,15 @@ export default function Permissions({
   }, [refreshUsers]);
 
   useEffect(() => {
-    void storeSettings.getStoreCode3().then(setStoreDraft);
+    void storeSettings.getStoreCode3().then(value => {
+      if (!storeDirtyRef.current) setStoreDraft(value);
+    });
   }, []);
 
   useEffect(() => {
-    const on = () => void storeSettings.getStoreCode3().then(setStoreDraft);
+    const on = () => void storeSettings.getStoreCode3().then(value => {
+      if (!storeDirtyRef.current) setStoreDraft(value);
+    });
     window.addEventListener('storeCodeUpdated', on);
     return () => window.removeEventListener('storeCodeUpdated', on);
   }, []);
@@ -343,6 +353,8 @@ export default function Permissions({
   const onSaveStoreCode = async () => {
     await storeSettings.setStoreCode3(storeDraft);
     const saved = await storeSettings.getStoreCode3();
+    storeDirtyRef.current = false;
+    setStoreDirty(false);
     setStoreDraft(saved);
   };
 
@@ -432,7 +444,11 @@ export default function Permissions({
             <input
               type="text"
               value={storeDraft}
-              onChange={(e) => setStoreDraft(e.target.value.replace(/\D/g, '').slice(0, 3))}
+              onChange={(e) => {
+                storeDirtyRef.current = true;
+                setStoreDirty(true);
+                setStoreDraft(e.target.value.replace(/\D/g, '').slice(0, 3));
+              }}
               className="w-20 h-10 rounded-lg border border-zinc-600 bg-zinc-900/90 px-2 text-center font-mono text-amber-200 text-sm"
               maxLength={3}
               inputMode="numeric"

@@ -57,6 +57,17 @@ function bundle(keys: Record<string, string | null>, updatedAt = 10) {
 }
 
 describe('compressed sync API compatibility and data integrity', () => {
+  it('returns a body-free 304 only for an authenticated client with the exact current revision', async () => {
+    db.value = JSON.stringify(bundle({ orders: '["updated quantities"]' }, 42));
+    const same = await request('GET', undefined, { 'if-none-match': '"dongshan-42"' });
+    expect(same.statusCode).toBe(304);
+    expect(same.body).toBeUndefined();
+    expect(same.setHeader).toHaveBeenCalledWith('Cache-Control', 'no-store');
+    expect((await request('GET', undefined, { 'if-none-match': '"dongshan-41"' })).statusCode).toBe(200);
+    expect((await request('GET', undefined, { 'if-none-match': '"dongshan-42"', authorization: '' })).statusCode).toBe(401);
+    expect(db.writes).toBe(0);
+  });
+
   beforeEach(() => {
     db.value = null;
     db.writes = 0;

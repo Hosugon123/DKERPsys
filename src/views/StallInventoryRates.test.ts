@@ -24,7 +24,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it('preserves a counted rate while visibly labeling uncounted estimates in the live form', async () => {
+it('preserves a counted rate and refuses to mix in revenue estimates in the live form', async () => {
+  const alert = vi.spyOn(window, 'alert').mockImplementation(() => {});
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   localStorage.clear();
   sessionStorage.clear();
@@ -44,16 +45,15 @@ it('preserves a counted rate while visibly labeling uncounted estimates in the l
     await act(async () => estimate.click());
     expect(host.querySelector<HTMLInputElement>('[aria-label="米血 剩餘貨量"]')!.value).toBe('');
     await act(async () => optIn.click());
-    expect(estimate.disabled).toBe(false);
+    expect(alert).toHaveBeenCalledWith(expect.stringContaining('不能使用營業額推估'));
+    expect(optIn.checked).toBe(false);
+    expect(estimate.disabled).toBe(true);
     await act(async () => estimate.click());
     expect(remain.value).toBe('20');
     expect(remain.closest('tr')!.textContent).toContain('20.00%');
     expect(remain.closest('tr')!.textContent).not.toContain('估算 20.00%');
     const uncounted = host.querySelector<HTMLInputElement>('[aria-label="米血 剩餘貨量"]')!;
-    expect(uncounted.value).not.toBe('');
-    expect(uncounted.closest('tr')!.textContent).toContain('估算 ');
-    await act(async () => optIn.click());
-    expect(estimate.disabled).toBe(true);
+    expect(uncounted.closest('tr')!.textContent).not.toContain('估算 ');
     expect(uncounted.value).toBe('');
     expect(remain.value).toBe('20');
     await act(async () => root.render(null));
@@ -63,5 +63,6 @@ it('preserves a counted rate while visibly labeling uncounted estimates in the l
   } finally {
     await act(async () => root.unmount());
     host.remove();
+    alert.mockRestore();
   }
 });

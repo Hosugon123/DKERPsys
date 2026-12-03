@@ -6,8 +6,8 @@ type UseStorageRevisionGuardOptions = {
   active: boolean;
   /** 讀取目前 storage 上該筆資料的修訂時間（毫秒） */
   readRevisionMs: () => number;
-  /** 遠端／本機同步後 storage 比編輯開始時更新 → 重載 UI，勿用舊 state 寫回 */
-  onStorageNewer: () => void;
+  /** Return false when no fresh snapshot was installed; leave that revision unacknowledged. */
+  onStorageNewer: () => void | boolean;
   /** 額外觸發重讀的事件（如 orderHistoryUpdated） */
   extraEvents?: string[];
 };
@@ -36,14 +36,15 @@ export function useStorageRevisionGuard({
     const check = () => {
       const ms = readRevisionMs();
       if (ms > baselineMsRef.current) {
-        baselineMsRef.current = ms;
-        onStorageNewer();
+        if (onStorageNewer() !== false) baselineMsRef.current = ms;
       }
     };
     window.addEventListener(DONGSHAN_DATA_BUNDLE_IMPORTED_EVENT, check);
     for (const ev of extraEvents) {
       window.addEventListener(ev, check);
     }
+    // Recheck revisions skipped while the caller was saving.
+    check();
     return () => {
       window.removeEventListener(DONGSHAN_DATA_BUNDLE_IMPORTED_EVENT, check);
       for (const ev of extraEvents) {

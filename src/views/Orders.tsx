@@ -27,7 +27,7 @@ import { OrderWeekdayFilter } from '../components/OrderWeekdayFilter';
 import { useLocalCalendarDay } from '../hooks/useLocalCalendarDay';
 import { useUnsavedWorkBlock } from '../hooks/useUnsavedWorkBlock';
 import { usePersistWorkDraft, useRestoreWorkDraft } from '../hooks/useWorkDraft';
-import { WORK_DRAFT_IDS, clearWorkDraft } from '../lib/workDraftStorage';
+import { WORK_DRAFT_IDS, clearWorkDraft, getWorkDraftOwnerKey } from '../lib/workDraftStorage';
 import { mergeOrderLikeRecord } from '../lib/bundleRecordMerge';
 import { getOrderStorageRevisionMs } from '../lib/orderHistoryStorage';
 import { DONGSHAN_DATA_BUNDLE_IMPORTED_EVENT } from '../lib/appDataBundle';
@@ -1523,6 +1523,7 @@ function OrderEditActionBar({
   saveLabel,
   onSave,
   onCancel,
+  disabled = false,
 }: {
   error: string | null;
   summary?: string;
@@ -1530,6 +1531,7 @@ function OrderEditActionBar({
   saveLabel: string;
   onSave: () => void;
   onCancel: () => void;
+  disabled?: boolean;
 }) {
   const displayStatusHint =
     statusHint?.includes('正在自動儲存')
@@ -1564,6 +1566,7 @@ function OrderEditActionBar({
           <button
             type="button"
             onClick={onCancel}
+            disabled={disabled}
             className="flex-1 sm:flex-none py-2.5 px-4 rounded-lg border border-zinc-600 text-zinc-300 text-sm font-medium hover:bg-zinc-800"
           >
             放棄
@@ -1571,6 +1574,7 @@ function OrderEditActionBar({
           <button
             type="button"
             onClick={onSave}
+            disabled={disabled}
             className="flex-1 sm:flex-none py-2.5 px-4 rounded-lg bg-amber-600 text-zinc-950 text-sm font-semibold hover:bg-amber-500"
           >
             {saveLabel}
@@ -1687,6 +1691,8 @@ function pickingErrorMessage(
       return '此單已取消，無法調整貨量。';
     case 'stall_count_locked':
       return '此單已完成盤點押記，無法調整貨量。';
+    case 'stale_revision':
+      return '訂單已被更新，已停止覆寫。請保留輸入內容，重新核對最新訂單後再調整。';
     default:
       return '找不到此訂單。';
   }
@@ -1699,8 +1705,9 @@ function pickingStatusHint(status: 'idle' | 'dirty' | 'saving' | 'saved' | 'erro
   return '調整後請按「儲存貨量」';
 }
 
-function parsePickQty(s: string) {
-  return Math.max(0, Math.min(PICK_MAX_Q, Math.floor(parseInt(s.replace(/[^\d]/g, ''), 10) || 0)));
+export function parsePickQty(s: string) {
+  const value = Number(s.replace(/,/g, '').trim());
+  return Number.isFinite(value) ? roundProcurementQty(Math.max(0, Math.min(PICK_MAX_Q, value))) : 0;
 }
 
 type OrdersLineEditDraft = {
@@ -1709,7 +1716,13 @@ type OrdersLineEditDraft = {
   lines: OrderHistoryLine[];
   original?: OrderHistoryLine[];
   pickingQtyMode?: 'bringOut';
+  sourceRevisionMs?: number;
 };
+
+function orderEditDraftRevisionMatches(draft: OrdersLineEditDraft): boolean {
+  return Number.isFinite(draft.sourceRevisionMs) && draft.sourceRevisionMs! > 0 &&
+    getOrderStorageRevisionMs(draft.orderId) === draft.sourceRevisionMs;
+}
 
 const OrderStatusFilterTabs = memo(function OrderStatusFilterTabs({
   value,
@@ -1762,13 +1775,18 @@ const OrderStatusFilterTabs = memo(function OrderStatusFilterTabs({
 });
 
 const PickingOrderLineRow = memo(function PickingOrderLineRow({
-  line, origQ, unitForRow, sub, idx, hideOrderBatchPriceFromEmployee, bumpPickingQty, setPickingQtyInput,
+  line, origQ, unitForRow, sub, idx, hideOrderBatchPriceFromEmployee, bumpPickingQty, setPickingQtyInput, disabled,
 }: {
   line: OrderHistoryLine; origQ: number; unitForRow: number; sub: number; idx: number;
   hideOrderBatchPriceFromEmployee: boolean;
   bumpPickingQty: (index: number, delta: number) => void;
   setPickingQtyInput: (index: number, raw: string) => void;
+  disabled: boolean;
 }) {
+  const [draftQty, setDraftQty] = useState(String(line.qty));
+  useEffect(() => {
+    setDraftQty(previous => parsePickQty(previous) === line.qty ? previous : String(line.qty));
+  }, [line.qty]);
   return (
     <tr className="hover:bg-zinc-800/20">
       <td className="py-2.5 sm:py-3 px-3 sm:px-4 align-top">
@@ -1796,7 +1814,7 @@ const PickingOrderLineRow = memo(function PickingOrderLineRow({
                 e.stopPropagation();
                 bumpPickingQty(idx, -1);
               }}
-              disabled={line.qty <= 0}
+              disabled={disabled || line.qty <= 0}
               className="shrink-0 p-1.5 rounded border border-zinc-600 text-amber-500 hover:bg-zinc-800 disabled:opacity-30 disabled:cursor-not-allowed"
               aria-label="減一"
             >
@@ -1804,12 +1822,16 @@ const PickingOrderLineRow = memo(function PickingOrderLineRow({
             </button>
             <input
               type="text"
-              inputMode="numeric"
-              value={String(line.qty)}
+              inputMode="decimal"
+              value={draftQty}
+              disabled={disabled}
               onChange={(e) => {
                 e.stopPropagation();
+                if (!/^\d*\.?\d{0,3}$/.test(e.target.value)) return;
+                setDraftQty(e.target.value);
                 setPickingQtyInput(idx, e.target.value);
               }}
+              onBlur={() => setDraftQty(String(line.qty))}
               onClick={(e) => e.stopPropagation()}
               onFocus={(e) => e.target.select()}
               className="min-w-[4.25rem] w-16 max-w-[7rem] shrink-0 text-center text-[1.521rem] font-bold tabular-nums text-amber-200 bg-zinc-900/80 border border-zinc-600 rounded py-1.5 px-1 box-border"
@@ -1821,7 +1843,7 @@ const PickingOrderLineRow = memo(function PickingOrderLineRow({
                 e.stopPropagation();
                 bumpPickingQty(idx, 1);
               }}
-              disabled={line.qty >= PICK_MAX_Q}
+              disabled={disabled || line.qty >= PICK_MAX_Q}
               className="shrink-0 p-1.5 rounded border border-zinc-600 text-amber-500 hover:bg-zinc-800 disabled:opacity-30 disabled:cursor-not-allowed"
               aria-label="加一"
             >
@@ -1897,6 +1919,7 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
   >('idle');
   const [statusSyncingOrderId, setStatusSyncingOrderId] = useState<string | null>(null);
   const pickingAutosaveGenRef = useRef(0);
+  const pickingSaveInFlightRef = useRef(false);
   /** 開始調整貨量時訂單的 updatedAt；雲端拉回較新資料時勿用舊 UI 覆寫 */
   const pickingStorageUpdatedAtRef = useRef(0);
   const enrichmentPausedRef = useRef(false);
@@ -1926,38 +1949,51 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
   const [priceAdjustOrderId, setPriceAdjustOrderId] = useState<string | null>(null);
   const [priceAdjustLines, setPriceAdjustLines] = useState<OrderHistoryLine[]>([]);
   const [priceAdjustError, setPriceAdjustError] = useState<string | null>(null);
+  const [priceAdjustSaving, setPriceAdjustSaving] = useState(false);
+  const [priceDraftOwner] = useState(getWorkDraftOwnerKey);
+  const priceAdjustSaveInFlightRef = useRef(false);
+  const priceAdjustStorageUpdatedAtRef = useRef(0);
+  const [draftConflict, setDraftConflict] = useState<OrdersLineEditDraft | null>(() =>
+    restoredLineEdit && !orderEditDraftRevisionMatches(restoredLineEdit) ? restoredLineEdit : null);
   useUnsavedWorkBlock(
     WORK_DRAFT_IDS.ordersLineEdit,
-    pickingOrderId !== null || priceAdjustOrderId !== null,
+    pickingOrderId !== null || priceAdjustOrderId !== null || draftConflict !== null,
     '訂單・調整貨量',
   );
 
   useEffect(() => {
     if (!restoredLineEdit) return;
+    if (!orderEditDraftRevisionMatches(restoredLineEdit)) {
+      setDraftConflict(restoredLineEdit);
+      return;
+    }
     if (restoredLineEdit.mode === 'picking') {
       if (restoredLineEdit.pickingQtyMode !== 'bringOut') {
         clearWorkDraft(WORK_DRAFT_IDS.ordersLineEdit);
         return;
       }
       setPickingOrderId(restoredLineEdit.orderId);
+      pickingStorageUpdatedAtRef.current = restoredLineEdit.sourceRevisionMs!;
       setPickingLines(restoredLineEdit.lines);
       setPickingOriginal(restoredLineEdit.original ?? restoredLineEdit.lines.map((l) => ({ ...l })));
     } else {
       setPriceAdjustOrderId(restoredLineEdit.orderId);
+      priceAdjustStorageUpdatedAtRef.current = restoredLineEdit.sourceRevisionMs!;
       setPriceAdjustLines(restoredLineEdit.lines);
     }
   }, [restoredLineEdit]);
 
   usePersistWorkDraft(
     WORK_DRAFT_IDS.ordersLineEdit,
-    {
+    draftConflict ?? {
       mode: pickingOrderId ? ('picking' as const) : ('priceAdjust' as const),
       orderId: (pickingOrderId ?? priceAdjustOrderId)!,
       lines: pickingOrderId ? pickingLines : priceAdjustLines,
       original: pickingOrderId ? pickingOriginal : undefined,
       pickingQtyMode: pickingOrderId ? 'bringOut' : undefined,
+      sourceRevisionMs: pickingOrderId ? pickingStorageUpdatedAtRef.current : priceAdjustStorageUpdatedAtRef.current,
     },
-    pickingOrderId !== null || priceAdjustOrderId !== null,
+    pickingOrderId !== null || priceAdjustOrderId !== null || draftConflict !== null,
   );
 
   const reloadOrdersFromLocal = useCallback(async () => {
@@ -2413,19 +2449,8 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
 
   const exitPickingEdit = useCallback(
     (opts?: { revertToOriginal?: boolean }) => {
-      const orderId = pickingOrderId;
-      const original = pickingOriginal.map((l) => ({ ...l }));
-      const current = pickingLines.map((l) => ({ ...l }));
-      const raw = orderId ? rawList.find((o) => o.id === orderId) : null;
-      const shouldRevert = opts?.revertToOriginal === true;
+      if (pickingSaveInFlightRef.current) return;
       clearPickingUi();
-      if (!shouldRevert || !orderId || original.length === 0) return;
-      if (orderLineQtyMapsEqual(current, original)) return;
-      const persistOriginal = raw ? buildPickingPersistLines(raw, original) : original;
-      void (async () => {
-        const res = await ordersApi.updateEditableOrderLinesById(orderId, persistOriginal);
-        if (res.ok) await syncOrders();
-      })();
     },
     [pickingOrderId, pickingOriginal, pickingLines, rawList, clearPickingUi, syncOrders],
   );
@@ -2434,7 +2459,7 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
     async (orderId: string, lines: OrderHistoryLine[]): Promise<UpdateEditableOrderLinesResult> => {
       const raw = rawList.find((o) => o.id === orderId);
       const linesForSave = raw ? buildPickingPersistLines(raw, lines) : lines;
-      const res = await ordersApi.updateEditableOrderLinesById(orderId, linesForSave);
+      const res = await ordersApi.updateEditableOrderLinesById(orderId, linesForSave, pickingStorageUpdatedAtRef.current);
       if (res.ok === false) {
         setPickingError(pickingErrorMessage(res));
         setPickingPersistStatus('error');
@@ -2458,13 +2483,15 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
   );
 
   const exitPriceAdjust = useCallback(() => {
-    clearWorkDraft(WORK_DRAFT_IDS.ordersLineEdit);
+    if (priceAdjustSaveInFlightRef.current) return;
+    clearWorkDraft(WORK_DRAFT_IDS.ordersLineEdit, priceDraftOwner);
     setPriceAdjustOrderId(null);
     setPriceAdjustLines([]);
     setPriceAdjustError(null);
-  }, []);
+  }, [priceDraftOwner]);
 
   const startPickingEdit = (e: MouseEvent<HTMLButtonElement>, orderId: string) => {
+    if (pickingSaveInFlightRef.current || draftConflict) return;
     e.stopPropagation();
     setPickingError(null);
     exitPriceAdjust();
@@ -2487,14 +2514,23 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
   };
 
   const savePickingEdit = (orderId: string) => {
+    if (pickingSaveInFlightRef.current) return;
+    pickingSaveInFlightRef.current = true;
     pickingAutosaveGenRef.current += 1;
     void (async () => {
       setPickingPersistStatus('saving');
-      const res = await persistPickingLines(orderId, pickingLines);
-      if (res.ok) {
-        clearPickingUi();
-        setExpandedOrderId(null);
-        await syncOrders();
+      try {
+        const res = await persistPickingLines(orderId, pickingLines);
+        if (res.ok) {
+          clearPickingUi();
+          setExpandedOrderId(null);
+          await syncOrders();
+        }
+      } catch (error) {
+        setPickingPersistStatus('error');
+        setPickingError(error instanceof Error ? error.message : '儲存失敗，已保留輸入內容，請稍後重試。');
+      } finally {
+        pickingSaveInFlightRef.current = false;
       }
     })();
   };
@@ -2549,6 +2585,7 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
   }, [pickingOrderId, pickingLines, rawList]);
 
   const startPriceAdjust = (e: MouseEvent<HTMLButtonElement>, orderId: string) => {
+    if (pickingSaveInFlightRef.current || draftConflict) return;
     e.stopPropagation();
     if (!isHeadquarters) return;
     setPriceAdjustError(null);
@@ -2556,38 +2593,66 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
     const raw = rawList.find((r) => r.id === orderId);
     if (!raw || raw.status === '已取消') return;
     setPriceAdjustOrderId(orderId);
+    priceAdjustStorageUpdatedAtRef.current = getOrderStorageRevisionMs(orderId);
     setPriceAdjustLines(raw.lines.map((l) => ({ ...l })));
   };
 
   const savePriceAdjust = (orderId: string) => {
+    if (priceAdjustSaveInFlightRef.current || draftConflict || getWorkDraftOwnerKey() !== priceDraftOwner) return;
+    const sourceRevisionMs = priceAdjustStorageUpdatedAtRef.current;
+    const preserveConflict = () => setDraftConflict({
+      mode: 'priceAdjust', orderId, lines: priceAdjustLines, sourceRevisionMs,
+    });
+    if (getOrderStorageRevisionMs(orderId) !== sourceRevisionMs) {
+      preserveConflict();
+      return;
+    }
+    priceAdjustSaveInFlightRef.current = true;
+    setPriceAdjustSaving(true);
     setPriceAdjustError(null);
     void (async () => {
-      const res = await ordersApi.adminPatchOrderLineUnitPricesById(orderId, priceAdjustLines);
-      if (res.ok === true) {
-        exitPriceAdjust();
-        syncOrders();
-        return;
-      }
-      switch (res.reason) {
-        case 'forbidden':
-          setPriceAdjustError('僅超級管理員可更正批價。');
-          break;
-        case 'empty':
-          setPriceAdjustError('品項不可全數為 0，請取消訂單或保留至少一項。');
-          break;
-        case 'canceled':
-          setPriceAdjustError('此單已取消，無法更正。');
-          break;
-        case 'qty_mismatch':
-          setPriceAdjustError('數量與原訂單不一致；此功能僅能改單價，請重新整理後再試。');
-          break;
-        default:
-          setPriceAdjustError('找不到此訂單。');
+      try {
+        const res = await ordersApi.adminPatchOrderLineUnitPricesById(orderId, priceAdjustLines, sourceRevisionMs);
+        if (getWorkDraftOwnerKey() !== priceDraftOwner) {
+          if (res.ok) clearWorkDraft(WORK_DRAFT_IDS.ordersLineEdit, priceDraftOwner);
+          return;
+        }
+        if (res.ok === true) {
+          await syncOrders();
+          priceAdjustSaveInFlightRef.current = false;
+          exitPriceAdjust();
+          return;
+        }
+        switch (res.reason) {
+          case 'stale_revision':
+            preserveConflict();
+            break;
+          case 'forbidden':
+            setPriceAdjustError('僅超級管理員可更正批價。');
+            break;
+          case 'empty':
+            setPriceAdjustError('品項不可全數為 0，請取消訂單或保留至少一項。');
+            break;
+          case 'canceled':
+            setPriceAdjustError('此單已取消，無法更正。');
+            break;
+          case 'qty_mismatch':
+            setPriceAdjustError('數量與原訂單不一致；此功能僅能改單價，請重新整理後再試。');
+            break;
+          default:
+            setPriceAdjustError('找不到此訂單。');
+        }
+      } catch (error) {
+        setPriceAdjustError(error instanceof Error ? error.message : '批價儲存失敗，已保留輸入內容，請稍後重試。');
+      } finally {
+        priceAdjustSaveInFlightRef.current = false;
+        setPriceAdjustSaving(false);
       }
     })();
   };
 
   const bumpPickingQty = useCallback((index: number, delta: number) => {
+    if (pickingSaveInFlightRef.current) return;
     setPickingLines((prev) =>
       prev.map((l, i) => {
         if (i !== index) return l;
@@ -2598,6 +2663,7 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
   }, []);
 
   const setPickingQtyInput = useCallback((index: number, rawStr: string) => {
+    if (pickingSaveInFlightRef.current) return;
     const n = parsePickQty(rawStr);
     setPickingLines((prev) => prev.map((l, i) => (i === index ? { ...l, qty: n } : l)));
   }, []);
@@ -2647,6 +2713,7 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
   useEffect(() => {
     if (!pickingOrderId && !priceAdjustOrderId) return;
     const onKey = (e: KeyboardEvent) => {
+      if (priceAdjustSaveInFlightRef.current) return;
       if (e.key === 'Escape') {
         exitPickingEdit();
         exitPriceAdjust();
@@ -2714,11 +2781,38 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
   const orderEditDockActive = pickingOrderId != null || priceAdjustOrderId != null;
 
   return (
-    <div className={cn('space-y-6 pb-24', orderEditDockActive && 'pb-32')}>
+    <fieldset
+      disabled={priceAdjustSaving}
+      className={cn('min-w-0 border-0 p-0 space-y-6 pb-24', orderEditDockActive && 'pb-32')}
+      onClickCapture={(e) => {
+        if (priceAdjustSaveInFlightRef.current) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      }}
+    >
       <h2 className="text-3xl font-bold tracking-tight flex items-center gap-2">
         <ListOrdered className="text-amber-500 shrink-0" size={28} />
         訂單管理
       </h2>
+
+      {draftConflict && (
+        <div role="alert" className="border-y border-amber-700/60 py-3 text-sm text-amber-200">
+          <p>訂單已更新或舊草稿缺少來源版本，未自動套用，以免覆蓋最新貨量。原草稿已保留。</p>
+          <details className="mt-2">
+            <summary className="cursor-pointer">查看原草稿</summary>
+            <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-all text-xs">{JSON.stringify(draftConflict, null, 2)}</pre>
+          </details>
+          <button type="button" className="mt-2 border border-amber-700 px-3 py-2"
+            onClick={() => {
+              if (draftConflict.mode === 'priceAdjust') exitPriceAdjust();
+              clearWorkDraft(WORK_DRAFT_IDS.ordersLineEdit);
+              setDraftConflict(null);
+            }}>
+            捨棄舊草稿
+          </button>
+        </div>
+      )}
 
       <section
         className="rounded-2xl border border-zinc-800/90 bg-zinc-900/40 p-3 sm:p-4 space-y-3"
@@ -3397,6 +3491,7 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
                                   <PickingOrderLineRow key={line.productId + String(idx)}
                                     line={line} origQ={origQ} unitForRow={unitForRow} sub={sub} idx={idx}
                                     hideOrderBatchPriceFromEmployee={hideOrderBatchPriceFromEmployee}
+                                    disabled={pickingPersistStatus === 'saving'}
                                     bumpPickingQty={bumpPickingQty} setPickingQtyInput={setPickingQtyInput}
                                   />
                                 );
@@ -3428,9 +3523,11 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
                                           min={0}
                                           inputMode="decimal"
                                           value={line.unitPrice}
+                                          disabled={priceAdjustSaving || draftConflict !== null}
                                           onClick={(e) => e.stopPropagation()}
                                           onFocus={(e) => e.target.select()}
                                           onChange={(e) => {
+                                            if (priceAdjustSaveInFlightRef.current || draftConflict) return;
                                             const n = parseFloat(e.target.value);
                                             setPriceAdjustLines((prev) =>
                                               prev.map((l, i) =>
@@ -3658,6 +3755,7 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
           error={pickingError}
           summary={`叫貨金額 $ ${pickingDockSummary.procurementTotal.toLocaleString()} · 零售預估 $ ${pickingDockSummary.retailEstimateTotal.toLocaleString()}`}
           saveLabel="儲存貨量"
+          disabled={pickingPersistStatus === 'saving'}
           onSave={() => savePickingEdit(pickingOrderId)}
           onCancel={() => exitPickingEdit({ revertToOriginal: true })}
           statusHint={
@@ -3676,6 +3774,8 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
           error={priceAdjustError}
           summary={`批價更正後合計 $ ${priceAdjustDockSummary.total.toLocaleString()}`}
           saveLabel="儲存批價"
+          disabled={priceAdjustSaving || draftConflict !== null}
+          statusHint={priceAdjustSaving ? '正在儲存批價...' : undefined}
           onSave={() => savePriceAdjust(priceAdjustOrderId)}
           onCancel={() => exitPriceAdjust()}
         />
@@ -3966,6 +4066,6 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
           </div>
         </div>
       )}
-    </div>
+    </fieldset>
   );
 });

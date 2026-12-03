@@ -158,6 +158,20 @@ describe('remote sync write flushing', () => {
     expect(fetchMock.mock.calls[0]?.[1]?.method).toBe('GET');
   });
 
+  it('uses the applied revision to check freshness without parsing or importing an unchanged bundle', async () => {
+    const { refreshRemoteBundleNow, acknowledgeAppliedRemoteBundle } = await import('./remoteSyncHub');
+    acknowledgeAppliedRemoteBundle({ ...emptyCloudBundle(), updatedAt: 42 } as never);
+    localStorage.setItem('dongshan_store_code_v1', '"unchanged"');
+    const fetch = vi.fn(async () => new Response(null, { status: 304 }));
+    globalThis.fetch = fetch;
+    expect(await refreshRemoteBundleNow()).toBe(true);
+    expect(fetch).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({
+      method: 'GET', cache: 'no-store', headers: expect.objectContaining({ 'If-None-Match': '"dongshan-42"' }),
+    }));
+    expect(localStorage.getItem('dongshan_store_code_v1')).toBe('"unchanged"');
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
   it('fetches and merges the cloud bundle only after a version conflict', async () => {
     globalThis.fetch = vi
       .fn()

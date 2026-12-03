@@ -15,6 +15,8 @@ export type OrderLikeForMerge = {
   status?: string;
   statusUpdatedAt?: string;
   lines?: OrderHistoryLine[];
+  /** Per-product deletion timestamps; retained after a later re-add. */
+  lineDeletedAt?: Record<string, string>;
   itemCount?: number;
   totalAmount?: number;
   payableAmount?: number;
@@ -248,7 +250,26 @@ function orderLinesHaveLineTimestamps(lines: OrderHistoryLine[]): boolean {
   return lines.some((line) => Boolean(line.updatedAt?.trim()));
 }
 
-function mergeOrderLinesByProduct(a: OrderLikeForMerge, b: OrderLikeForMerge): OrderHistoryLine[] {
+function mergeOrderLineDeletions(a: OrderLikeForMerge, b: OrderLikeForMerge): Record<string, string> {
+  const deletedAt = mergeDeletionTimes(a.lineDeletedAt, b.lineDeletedAt);
+  // Explicit zero rows from older writers are unambiguous deletions, unlike missing rows.
+  for (const order of [a, b]) {
+    for (const line of order.lines ?? []) {
+      if (Number(line.qty) !== 0 || !line.productId?.trim()) continue;
+      const at = line.updatedAt ?? order.updatedAt;
+      if (!at || !Number.isFinite(Date.parse(at))) continue;
+      const id = line.productId.trim();
+      if (!deletedAt[id] || Date.parse(at) > Date.parse(deletedAt[id])) deletedAt[id] = at;
+    }
+  }
+  return deletedAt;
+}
+
+function mergeOrderLinesByProduct(
+  a: OrderLikeForMerge,
+  b: OrderLikeForMerge,
+  deletedAt: Record<string, string>,
+): OrderHistoryLine[] {
   const aLines = a.lines ?? [];
   const bLines = b.lines ?? [];
   const byProductId = new Map<string, { line: OrderHistoryLine; order: OrderLikeForMerge }>();
@@ -258,6 +279,10 @@ function mergeOrderLinesByProduct(a: OrderLikeForMerge, b: OrderLikeForMerge): O
     for (const line of order.lines ?? []) {
       const id = line.productId?.trim();
       if (!id) continue;
+      if (Number(line.qty) <= 0) continue;
+      // An order-level status update must not revive an untimestamped legacy line.
+      const lineRevision = recordUpdatedAtMs({ updatedAt: line.updatedAt, createdAt: order.createdAt });
+      if (deletedAt[id] && lineRevision <= Date.parse(deletedAt[id])) continue;
       if (!byProductId.has(id)) orderIds.push(id);
       const prev = byProductId.get(id);
       if (!prev || orderLineUpdatedAtMs(line, order) >= orderLineUpdatedAtMs(prev.line, prev.order)) {
@@ -297,14 +322,18 @@ export function mergeOrderLikeRecord<T extends OrderLikeForMerge>(a: T, b: T): T
   const bLines = b.lines ?? [];
   const linesEqual = orderLineQtyMapsEqual(aLines, bLines);
   const hasLineTimestamps = orderLinesHaveLineTimestamps(aLines) || orderLinesHaveLineTimestamps(bLines);
+  const lineDeletedAt = mergeOrderLineDeletions(a, b);
 
   let lineSource: T;
   let mergedLines: OrderHistoryLine[] | undefined;
-  if (linesEqual) {
+  if (Object.keys(lineDeletedAt).length > 0) {
+    lineSource = bMs >= aMs ? b : a;
+    mergedLines = mergeOrderLinesByProduct(a, b, lineDeletedAt);
+  } else if (linesEqual) {
     lineSource = bMs >= aMs ? b : a;
   } else if (hasLineTimestamps) {
     lineSource = bMs >= aMs ? b : a;
-    mergedLines = mergeOrderLinesByProduct(a, b);
+    mergedLines = mergeOrderLinesByProduct(a, b, lineDeletedAt);
   } else {
     const aDone = a.status === '已完成';
     const bDone = b.status === '已完成';
@@ -313,7 +342,7 @@ export function mergeOrderLikeRecord<T extends OrderLikeForMerge>(a: T, b: T): T
     else {
       lineSource = bMs >= aMs ? b : a;
       if (orderLinesHaveLineTimestamps(aLines) || orderLinesHaveLineTimestamps(bLines)) {
-        mergedLines = mergeOrderLinesByProduct(a, b);
+        mergedLines = mergeOrderLinesByProduct(a, b, lineDeletedAt);
       }
     }
   }
@@ -341,6 +370,7 @@ export function mergeOrderLikeRecord<T extends OrderLikeForMerge>(a: T, b: T): T
     status: status ?? lineSource.status,
     statusUpdatedAt: pickMergedStatusUpdatedAt(a, b),
     lines,
+    ...(Object.keys(lineDeletedAt).length > 0 ? { lineDeletedAt } : {}),
     ...mergedDeductionFields(a, b),
     ...(lineTotals
       ? {

@@ -11,7 +11,6 @@ import {
 } from '../services/remoteSyncHub';
 import {
   buildDongshanDataBundle,
-  DONGSHAN_EXPORT_STORAGE_KEYS,
   dispatchDongshanStorageSyncEvents,
   importDongshanDataBundle,
   mergeDongshanBundlesLocalWinsDirty,
@@ -40,14 +39,14 @@ export function reloadAppShell(): void {
   window.location.replace(url.toString());
 }
 
-export async function refreshAppPageData(options?: RefreshAppPageOptions): Promise<void> {
+export async function refreshAppPageData(options?: RefreshAppPageOptions): Promise<boolean> {
+  if (hasUnsavedWork() || hasPendingRemotePush()) return false;
   if (getStorageMode() === 'remote') {
     const cloud = await fetchRemoteBundle();
-    if (isRemoteBundleStale(cloud)) return;
+    if (hasUnsavedWork() || hasPendingRemotePush()) return false;
+    if (isRemoteBundleStale(cloud)) return false;
     const local = buildDongshanDataBundle();
-    const dirty =
-      hasUnsavedWork() || hasPendingRemotePush() ? [...DONGSHAN_EXPORT_STORAGE_KEYS] : [];
-    const merged = mergeDongshanBundlesLocalWinsDirty(local, cloud, dirty);
+    const merged = mergeDongshanBundlesLocalWinsDirty(local, cloud, []);
     const result = importDongshanDataBundle(merged);
     if (result.ok === false) {
       throw new Error(result.error);
@@ -60,9 +59,10 @@ export async function refreshAppPageData(options?: RefreshAppPageOptions): Promi
   if (options?.reloadShell && import.meta.env.PROD) {
     if (canReloadAppShell()) {
       reloadAppShell();
-      return;
+      return true;
     }
   }
 
   window.dispatchEvent(new Event(APP_PAGE_REFRESH_EVENT));
+  return true;
 }

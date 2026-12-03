@@ -54,6 +54,9 @@ let lastStatus: RemoteSyncStatus = 'idle';
 let lastRemoteUpdatedAt = 0;
 let remoteSyncLocked = false;
 let activePushes = 0;
+// A successful conflict retry can upload a merge while a form still owns local UI.
+// Until that merge is imported, neither a receipt nor a 304 proves local freshness.
+let remoteImportDeferred = false;
 
 let pushChain: Promise<void> = Promise.resolve();
 let debounceTimer: ReturnType<typeof setTimeout> | null = null;
@@ -112,6 +115,7 @@ export function isRemoteBundleStale(bundle: DongshanDataBundleV1): boolean {
 
 export function acknowledgeAppliedRemoteBundle(bundle: DongshanDataBundleV1): void {
   noteRemoteBundleUpdatedAt(bundle);
+  remoteImportDeferred = false;
 }
 
 function noteRemoteBundleUpdatedAt(bundle: DongshanDataBundleV1 | null | undefined): void {
@@ -229,7 +233,9 @@ async function storageTick(): Promise<void> {
   if (ms > 0) await new Promise((r) => setTimeout(r, ms));
 }
 
-export async function fetchRemoteBundle(): Promise<DongshanDataBundleV1> {
+export function fetchRemoteBundle(): Promise<DongshanDataBundleV1>;
+export function fetchRemoteBundle(onlyIfChanged: true): Promise<DongshanDataBundleV1 | null>;
+export async function fetchRemoteBundle(onlyIfChanged = false): Promise<DongshanDataBundleV1 | null> {
   const token = getApiSyncToken();
   if (!token) {
     throw new Error('遠端同步缺少 VITE_API_SYNC_TOKEN。');
@@ -237,13 +243,17 @@ export async function fetchRemoteBundle(): Promise<DongshanDataBundleV1> {
   const res = await timeAsync('remote.fetch-bundle.request', () =>
     fetch(buildApiUrl('/sync-bundle'), {
       method: 'GET',
+      cache: 'no-store',
       headers: {
         Authorization: `Bearer ${token}`,
+        ...(onlyIfChanged && !remoteImportDeferred && lastRemoteUpdatedAt > 0
+          ? { 'If-None-Match': `"dongshan-${lastRemoteUpdatedAt}"` } : {}),
         ...(typeof DecompressionStream !== 'undefined'
           ? { 'X-Dongshan-Sync-Encoding': SYNC_ENCODING } : {}),
       },
     }),
   );
+  if (res.status === 304 && onlyIfChanged && !remoteImportDeferred && lastRemoteUpdatedAt > 0) return null;
   if (!res.ok) {
     throw Object.assign(new Error(`GET ${res.status}`), { syncStatus: statusFromResponse(res) });
   }
@@ -334,11 +344,17 @@ async function mergeCloudWithLocalDirty(
   const merged = timeSync('remote.merge.local-wins-dirty', () =>
     mergeDongshanBundlesLocalWinsDirty(local, cloud, allDirty),
   );
+  if (hasUnsavedWork()) {
+    remoteImportDeferred = true;
+    noteRemoteBundleUpdatedAt(cloud);
+    return JSON.stringify(merged);
+  }
   const result = timeSync('remote.merge.import-bundle', () => importDongshanDataBundle(merged));
   if (result.ok === false) {
     throw new Error(result.error);
   }
   noteRemoteBundleUpdatedAt(cloud);
+  remoteImportDeferred = false;
   return JSON.stringify(merged);
 }
 
@@ -364,6 +380,7 @@ async function pushBundleTextWithAutoMergeImpl(
   const savingVersions = readPendingVersions();
   dispatchStatus('idle');
   let text = bundleText;
+  if (remoteImportDeferred) text = await mergeCloudWithLocalDirty(dirty);
 
   for (let attempt = 0; attempt <= MAX_CONFLICT_MERGE_RETRIES; attempt++) {
     try {
@@ -503,51 +520,29 @@ function reportRemoteImportFailure(error: string, action: string): void {
   });
 }
 
-/** 分頁重新可見時更新雲端版本戳記，降低下一筆 PUT 誤判 409 的機率。 */
-let lastVisibilityRefreshMs = 0;
-const VISIBILITY_REFRESH_MIN_MS = 60_000;
-
+/** 舊呼叫端相容入口；前景恢復不再因節流而漏掉其他裝置的變更。 */
 export async function refreshRemoteBundleVersionIfStale(): Promise<void> {
-  if (getStorageMode() !== 'remote') return;
-  // 盤點／表單編輯中或尚有未推送變更時，不從雲端拉回以免覆寫本機草稿
-  if (hasUnsavedWork() || hasPendingRemotePush()) return;
-  const now = Date.now();
-  if (now - lastVisibilityRefreshMs < VISIBILITY_REFRESH_MIN_MS) return;
-  lastVisibilityRefreshMs = now;
-  try {
-    const cloud = await fetchRemoteBundle();
-    if (hasUnsavedWork() || hasPendingRemotePush() || isRemoteBundleStale(cloud)) return;
-    if (isRemoteBundleEffectivelyEmpty(cloud)) {
-      dispatchStatus('ok');
-      return;
-    }
-    const local = timeSync('remote.visibility.build-local-bundle', () => buildDongshanDataBundle());
-    const merged = timeSync('remote.visibility.merge-bundle', () =>
-      mergeDongshanBundlesLocalWinsDirty(local, cloud, []),
-    );
-    const result = timeSync('remote.visibility.import-bundle', () => importDongshanDataBundle(merged));
-    if (result.ok === false) {
-      reportRemoteImportFailure(result.error, '背景同步雲端資料');
-      throw new Error(result.error);
-    }
-    noteRemoteBundleUpdatedAt(cloud);
-    dispatchStatus('ok');
-  } catch (e) {
-    applySyncFailureFromUnknown(e);
-  }
+  await refreshRemoteBundleNow('背景同步雲端資料');
 }
 
 /**
  * 需要即時跨裝置一致性的頁面可呼叫此函式強制拉取雲端。
  * 若本機有未儲存表單或尚未推送的寫入，會略過以避免覆寫使用者正在編輯的資料。
  */
+let remoteRefreshInFlight = false;
 export async function refreshRemoteBundleNow(action = '讀取最新雲端資料'): Promise<boolean> {
   if (getStorageMode() !== 'remote') return false;
-  if (hasUnsavedWork() || hasPendingRemotePush()) return false;
+  if (hasUnsavedWork() || hasPendingRemotePush() || remoteSyncLocked || remoteRefreshInFlight) return false;
 
+  remoteRefreshInFlight = true;
   try {
-    const cloud = await fetchRemoteBundle();
-    if (hasUnsavedWork() || hasPendingRemotePush() || isRemoteBundleStale(cloud)) return false;
+    const cloud = await fetchRemoteBundle(true);
+    if (hasUnsavedWork() || hasPendingRemotePush()) return false;
+    if (cloud === null) {
+      dispatchStatus('ok');
+      return true;
+    }
+    if (isRemoteBundleStale(cloud)) return false;
     if (isRemoteBundleEffectivelyEmpty(cloud)) {
       dispatchStatus('ok');
       return true;
@@ -562,26 +557,41 @@ export async function refreshRemoteBundleNow(action = '讀取最新雲端資料'
       throw new Error(result.error);
     }
     noteRemoteBundleUpdatedAt(cloud);
+    remoteImportDeferred = false;
     dispatchStatus('ok');
     return true;
   } catch (e) {
     applySyncFailureFromUnknown(e);
     return false;
+  } finally {
+    remoteRefreshInFlight = false;
   }
 }
 
-export async function initRemoteSyncOnAppLoad(): Promise<void> {
+let remoteInitInFlight: Promise<void> | null = null;
+
+export function initRemoteSyncOnAppLoad(): Promise<void> {
+  if (remoteInitInFlight) return remoteInitInFlight;
   if (getStorageMode() !== 'remote') {
     dispatchStatus('idle');
-    return;
+    return Promise.resolve();
   }
 
+  // Publish the shared flight before dispatching events or starting recovery.
   remoteSyncLocked = true;
+  remoteInitInFlight = Promise.resolve().then(initRemoteSync).finally(() => {
+    remoteInitInFlight = null;
+  });
+  return remoteInitInFlight;
+}
+
+async function initRemoteSync(): Promise<void> {
   dispatchStatus('idle');
   let loaded = false;
 
   try {
     const bundle = await fetchRemoteBundle();
+    if (isRemoteBundleStale(bundle)) throw new RemoteVersionConflictError();
     const retryKeys = readPersistedPendingKeys();
 
     if (!isRemoteBundleEffectivelyEmpty(bundle)) {
@@ -596,6 +606,7 @@ export async function initRemoteSyncOnAppLoad(): Promise<void> {
         return;
       }
       noteRemoteBundleUpdatedAt(bundle);
+      remoteImportDeferred = false;
       loaded = true;
       remoteSyncLocked = false;
       if (retryKeys.length > 0) {
@@ -634,6 +645,13 @@ export function pushRemoteIfLocalBundleChangedSince(snapshot: string): void {
   scheduleDebouncedPush(snapshot, now);
 }
 
+/** Direct local settings writes must journal only the keys actually edited. */
+export function queueRemoteStorageKeysForPush(keys: readonly DongshanStorageKey[]): void {
+  if (getStorageMode() !== 'remote' || keys.length === 0) return;
+  assertRemoteStorageWritable();
+  scheduleDebouncedPushWithDirty(serializeDongshanDataBundle(), keys);
+}
+
 export async function syncRemoteAfterDirectLocalMutation(): Promise<void> {
   if (getStorageMode() !== 'remote') return;
   assertRemoteStorageWritable();
@@ -650,7 +668,12 @@ export async function awaitRemotePushIdle(): Promise<void> {
 }
 
 export async function retryPendingRemotePush(): Promise<void> {
-  if (getStorageMode() !== 'remote' || activePushes > 0) return;
+  if (getStorageMode() !== 'remote') return;
+  if (remoteInitInFlight) {
+    await remoteInitInFlight;
+    return;
+  }
+  if (activePushes > 0) return;
   if (remoteSyncLocked) {
     await initRemoteSyncOnAppLoad();
     return;
