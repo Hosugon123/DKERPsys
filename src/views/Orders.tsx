@@ -15,6 +15,7 @@ import {
   type DashboardPeriodMode,
 } from '../components/DashboardPeriodPicker';
 import { cn } from '../lib/utils';
+import { installPwaReceiptPrinting } from '../lib/pwaReceiptPrint';
 import {
   formatSlashYmdWithWeekdayFromYmd,
   formatSlashDateTimeWithWeekdayFromIso,
@@ -530,6 +531,7 @@ function buildReceiptWindowScript(opts: {
     var slipText = ${JSON.stringify(opts.plainText)};
     ${buildIosPrintAppFitScript(opts.pageHeightMm)}
     function printSlip() {
+      if (typeof window.pwaPrintReceipt === 'function') { window.pwaPrintReceipt(); return; }
       if (typeof installIosPrintAppFit === 'function') installIosPrintAppFit();
       window.focus();
       window.print();
@@ -742,6 +744,7 @@ function openOrderPrintSlip(storeLabel: string, lines: OrderPrintSlipLine[], dat
   w.document.open();
   w.document.write(buildOrderPrintSlipHtml(storeLabel, lines, dateLabel));
   w.document.close();
+  installPwaReceiptPrinting(w);
 }
 
 export function buildOpenStoreOrderSummaryPrintText(summary: OpenStoreOrderSummary): string {
@@ -925,6 +928,7 @@ function openOpenStoreOrderSummaryPrint(summary: OpenStoreOrderSummary) {
   w.document.open();
   w.document.write(buildOpenStoreOrderSummaryPrintHtml(summary));
   w.document.close();
+  installPwaReceiptPrinting(w);
 }
 
 export function buildCombinedOpenStoreOrdersPrintText(
@@ -1233,6 +1237,7 @@ function openCombinedOpenStoreOrdersPrint(
   w.document.open();
   w.document.write(buildCombinedOpenStoreOrdersPrintHtml(summary, slips));
   w.document.close();
+  installPwaReceiptPrinting(w);
 }
 
 /**
