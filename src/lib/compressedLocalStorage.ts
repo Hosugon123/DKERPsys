@@ -38,13 +38,31 @@ export function installCompressedLocalStorage(): void {
   const proto = Object.getPrototypeOf(window.localStorage) as Storage;
   const originalGetItem = proto.getItem;
   const originalSetItem = proto.setItem;
+  const decodedByStorage = new WeakMap<Storage, Map<string, { encoded: string; decoded: string }>>();
+
+  function cacheFor(storage: Storage) {
+    let cache = decodedByStorage.get(storage);
+    if (!cache) { cache = new Map(); decodedByStorage.set(storage, cache); }
+    return cache;
+  }
 
   Object.defineProperty(proto, 'getItem', {
     configurable: true,
     writable: true,
     value(this: Storage, key: string) {
       const value = originalGetItem.call(this, key);
-      return decodeLocalStorageValue(value);
+      if (!shouldCompressKey(key)) return decodeLocalStorageValue(value);
+      const cache = cacheFor(this);
+      const hit = cache.get(key);
+      // Always compare native storage first so another tab's write invalidates the cache.
+      if (hit && hit.encoded === value) return hit.decoded;
+      if (value == null || !value.startsWith(COMPRESSED_PREFIX)) {
+        cache.delete(key);
+        return value;
+      }
+      const decoded = decodeLocalStorageValue(value)!;
+      cache.set(key, { encoded: value, decoded });
+      return decoded;
     },
   });
 
@@ -52,7 +70,15 @@ export function installCompressedLocalStorage(): void {
     configurable: true,
     writable: true,
     value(this: Storage, key: string, value: string) {
-      return originalSetItem.call(this, key, encodeLocalStorageValue(key, String(value)));
+      const decoded = String(value);
+      const encoded = encodeLocalStorageValue(key, decoded);
+      const result = originalSetItem.call(this, key, encoded);
+      if (shouldCompressKey(key)) {
+        const cache = cacheFor(this);
+        if (encoded.startsWith(COMPRESSED_PREFIX)) cache.set(key, { encoded, decoded });
+        else cache.delete(key);
+      }
+      return result;
     },
   });
 
