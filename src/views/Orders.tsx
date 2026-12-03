@@ -422,6 +422,9 @@ function escapeReceiptHtml(v: string | number): string {
 }
 
 const THERMAL_RECEIPT_WIDTH_MM = 80;
+function receiptScriptJson(value: string): string {
+  return JSON.stringify(value).replace(/</g, '\\u003c');
+}
 const THERMAL_APP_PAGE_HEIGHT_MM = 100;
 const THERMAL_APP_CUT_PAGE_COUNT = 4;
 const THERMAL_APP_CUT_BLOCK_HEIGHT_MM = THERMAL_APP_PAGE_HEIGHT_MM * THERMAL_APP_CUT_PAGE_COUNT;
@@ -528,7 +531,7 @@ function buildReceiptWindowScript(opts: {
     });`
     : '';
   return `<script>
-    var slipText = ${JSON.stringify(opts.plainText)};
+    var slipText = ${receiptScriptJson(opts.plainText)};
     ${buildIosPrintAppFitScript(opts.pageHeightMm)}
     function printSlip() {
       if (typeof window.pwaPrintReceipt === 'function') { window.pwaPrintReceipt(); return; }
@@ -549,7 +552,7 @@ function buildReceiptWindowScript(opts: {
     }
     function shareSlip() {
       if (navigator.share) {
-        navigator.share({ title: ${JSON.stringify(opts.shareTitle)}, text: slipText }).catch(function () {});
+        navigator.share({ title: ${receiptScriptJson(opts.shareTitle)}, text: slipText }).catch(function () {});
       } else {
         copySlip();
       }
@@ -744,7 +747,7 @@ function openOrderPrintSlip(storeLabel: string, lines: OrderPrintSlipLine[], dat
   w.document.open();
   w.document.write(buildOrderPrintSlipHtml(storeLabel, lines, dateLabel));
   w.document.close();
-  installPwaReceiptPrinting(w);
+  installPwaReceiptPrinting(w, { kind: 'order', storeLabel, lines, dateLabel });
 }
 
 export function buildOpenStoreOrderSummaryPrintText(summary: OpenStoreOrderSummary): string {
@@ -928,7 +931,7 @@ function openOpenStoreOrderSummaryPrint(summary: OpenStoreOrderSummary) {
   w.document.open();
   w.document.write(buildOpenStoreOrderSummaryPrintHtml(summary));
   w.document.close();
-  installPwaReceiptPrinting(w);
+  installPwaReceiptPrinting(w, { kind: 'summary', summary });
 }
 
 export function buildCombinedOpenStoreOrdersPrintText(
@@ -1237,7 +1240,7 @@ function openCombinedOpenStoreOrdersPrint(
   w.document.open();
   w.document.write(buildCombinedOpenStoreOrdersPrintHtml(summary, slips));
   w.document.close();
-  installPwaReceiptPrinting(w);
+  installPwaReceiptPrinting(w, { kind: 'combined', summary, slips });
 }
 
 /**

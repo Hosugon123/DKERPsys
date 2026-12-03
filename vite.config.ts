@@ -36,6 +36,14 @@ export default defineConfig(({ mode }) => {
     String(Date.now());
   return {
     plugins: [react(), tailwindcss(), dongshanBuildVersionPlugin(buildId)],
+    build: {
+      rollupOptions: {
+        input: {
+          main: path.resolve(__dirname, 'index.html'),
+          receipt: path.resolve(__dirname, 'print-receipt.html'),
+        },
+      },
+    },
     define: {
       'process.env.GEMINI_API_KEY': JSON.stringify(env.GEMINI_API_KEY),
     },
