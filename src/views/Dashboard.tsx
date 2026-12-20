@@ -2011,7 +2011,9 @@ export default function Dashboard({
 
             <div className="mt-3 rounded-xl border border-zinc-800/80 bg-zinc-950/35 p-4 sm:p-5">
               {adminKpiTab === 'hq-overview' ? (
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5 lg:gap-0 lg:divide-x lg:divide-zinc-800/80">
+                <div className="moneyGrid grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5 lg:gap-0 lg:divide-x lg:divide-zinc-800/80">
+<div className="studio revenue"><small>營收結構　·　不含消耗品代收</small><b>{moneyTW((adminHqOverviewMetrics?.directStoreRevenue??0)+(adminHqOverviewMetrics?.franchiseRevenue??0))}</b>
+{(()=>{const x=adminHqOverviewMetrics?.directStoreRevenue??0,y=adminHqOverviewMetrics?.franchiseRevenue??0;return x+y>0?<><div><i style={{width:100*x/(x+y)+'%'}}/></div><aside>直營 {Math.round(100*x/(x+y))}%　·　加盟批貨 {100-Math.round(100*x/(x+y))}%</aside></>:<aside>所選期間尚無營收</aside>})()}</div>
                   <div className="min-w-0 lg:px-4 lg:first:pl-0">
                     <div className="flex items-center gap-1.5 text-zinc-500">
                       <Store size={16} className="shrink-0 text-amber-400" aria-hidden />

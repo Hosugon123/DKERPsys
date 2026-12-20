@@ -294,7 +294,7 @@ export default function Sidebar({
               );
             }
             return (
-              <button
+              <button data-action="nav"
                 key={item.id}
                 role="listitem"
                 type="button"

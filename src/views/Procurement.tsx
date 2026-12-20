@@ -203,6 +203,7 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
     restoredProcurement?.legacyQuantityReviewRequired ?? Boolean(restoredProcurement?.stallBasisOrderId &&
       !restoredProcurement.stallBasisOrderIds && !restoredProcurement.cartDeductedBasisOrderId),
   );
+  const [tray,setTray]=useState(false),[tools,setTools]=useState(''),[query,setQuery]=useState('');
   const [activeCategory, setActiveCategory] = useState<'all' | ItemCategory>('all');
   const [orderSuccess, setOrderSuccess] = useState(false);
   const [submitError, setSubmitError] = useState('');
@@ -636,6 +637,8 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
       .filter(Boolean) as OrderHistoryLine[];
   }, [effectiveCart, supplyRetailView, userRole]);
 
+  const previewLines = useMemo(() => buildLinesFromCart(), [buildLinesFromCart]);
+
   const openSubmitConfirm = () => {
     if (getWorkDraftOwnerKey() !== viewOwner) {
       setSubmitError('登入帳號或店鋪已切換，請回到原帳號確認草稿後再送出。');
@@ -904,7 +907,7 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
 
   return (
     <div
-      aria-busy={checkoutBusy}
+      data-tools={tools} aria-busy={checkoutBusy}
       inert={checkoutBusy}
       className={cn(
         'min-w-0 border-0 p-0 space-y-3 max-w-3xl mx-auto lg:max-w-none',
@@ -977,7 +980,9 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
         </div>
       )}
 
-      <div className="rounded-2xl border border-zinc-800 bg-zinc-900/40 px-4 py-3 space-y-2">
+      <div className="studio toolbox">
+{[['carry','扣餘貨'],['sales','查售出'],['saved','常用單']].map(([id,title])=><button key={id} type="button" aria-expanded={tools===id} onClick={()=>{setTools(tools===id?'':id);if(id==='sales')setStallDaySalesOpen(true);if(id==='saved')setFavoritesPanelOpen(true)}}>{title}<span>{tools===id?'－':'＋'}</span></button>)}</div>
+      <div className="carry rounded-2xl border border-zinc-800 bg-zinc-900/40 px-4 py-3 space-y-2">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <CalendarDays className="shrink-0 text-amber-400" size={20} />
@@ -1050,7 +1055,7 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
         )}
         {basisOrders.length > 0 && (
           <div className="space-y-2 pt-2 border-t border-zinc-800/80">
-            <button
+            <button data-action="deduct"
               type="button"
               onClick={applyManualCartDeductStallBasisRemain}
               disabled={!stallBasisOrderId.trim() || totalCount <= 0}
@@ -1096,7 +1101,7 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
       )}
 
       <div className="bg-zinc-900/40 border border-zinc-800 rounded-2xl overflow-hidden">
-        <button
+        <button data-action="history"
           type="button"
           onClick={() => setStallDaySalesOpen((o) => !o)}
           className="w-full p-4 sm:p-5 flex items-start sm:items-center justify-between gap-4 text-left hover:bg-white/[0.02] transition-colors"
@@ -1176,7 +1181,7 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
       </div>
 
       <div className="rounded-2xl border border-zinc-800 bg-zinc-900/35 overflow-hidden">
-        <button
+        <button data-action="favorites"
           type="button"
           onClick={() => setFavoritesPanelOpen((o) => !o)}
           className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-white/[0.02] transition-colors"
@@ -1350,13 +1355,13 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
         )}
       </div>
 
-      <div className="sticky top-0 z-20 -mx-1 px-1 pt-1 pb-2 bg-ds-sticky-bar backdrop-blur-sm border-b border-ds-soft sm:static sm:border-0 sm:bg-transparent sm:backdrop-blur-none sm:pb-0 sm:pt-0">
+      <div className="static -mx-1 px-1 pt-1 pb-2 bg-ds-sticky-bar backdrop-blur-sm border-b border-ds-soft sm:static sm:border-0 sm:bg-transparent sm:backdrop-blur-none sm:pb-0 sm:pt-0">
         <div className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1 scrollbar-none touch-pan-x">
           {CATEGORY_CHIPS.map((c) => (
-            <button
+            <button data-action="category"
               key={c.id}
               type="button"
-              onClick={() => setActiveCategory(c.id as 'all' | ItemCategory)}
+              onClick={() => {setQuery('');setActiveCategory(c.id as 'all' | ItemCategory)}}
               className={cn(
                 'flex-shrink-0 min-h-9 px-3 rounded-full text-xs sm:min-h-10 sm:px-4 sm:text-sm font-medium border transition-colors',
                 activeCategory === c.id
@@ -1370,6 +1375,8 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
         </div>
       </div>
 
+      <div className="studio quick"><input type="search" aria-label="快速找品項" placeholder="搜尋這個分類" value={query} onChange={e=>setQuery(e.target.value)}/><button type="button" onClick={()=>setTray(true)}>已選 {previewLines.length} 項 ↑</button></div>
+      {query&&!visibleItems.some(i=>i.name.includes(query.trim()))&&<p className="studio">這個分類沒有符合的品項。<button onClick={()=>{setQuery('');setActiveCategory('all')}}>顯示全部</button></p>}
       {visibleItems.length === 0 && (
         <p className="text-center text-zinc-500 py-10 text-sm">此分類沒有品項。</p>
       )}
@@ -1385,7 +1392,7 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
           const directStoreBatchPrice = procurementCheckoutUnitPrice(catalogItem, userRole);
           return (
             <li
-              key={catalogItem.id}
+              key={catalogItem.id} data-filtered={!catalogItem.name.includes(query.trim())} data-picked={effectiveOrderQty>0}
               className={cn(
                 'flex flex-col rounded-xl border p-2.5 sm:p-3',
                 q > 0
@@ -1497,8 +1504,9 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
                 </div>
               </div>
 
+              <div className="studio meter" title="預計帶出相對於參考售出量">{(weekdaySoldRef.soldByProductId.get(item.id)??0)>0&&<i style={{width:Math.min(100,100*((carryoverRemainByItem[item.id]??0)+effectiveOrderQty)/weekdaySoldRef.soldByProductId.get(item.id)!)+'%'}}/>}</div>
               <div className="mt-2.5 flex items-stretch rounded-lg border border-zinc-700/80 bg-zinc-950/60 overflow-hidden min-h-[2.75rem] sm:min-h-12">
-                <button
+                <button data-action="decrease"
                   type="button"
                   tabIndex={-1}
                   aria-label={`${catalogItem.name} 減一`}
@@ -1572,7 +1580,7 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
                     />
                   </span>
                 </div>
-                <button
+                <button data-action="increase"
                   type="button"
                   tabIndex={-1}
                   aria-label={`${catalogItem.name} 加一`}
@@ -1619,7 +1627,7 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
               {PROCUREMENT_REFERENCE_MODE_OPTIONS.map((opt) => {
                 const active = referenceMode === opt.value;
                 return (
-                  <button
+                  <button data-action="reference"
                     key={opt.value}
                     type="button"
                     role="radio"
@@ -1653,6 +1661,7 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
           </div>
 
           <div className="flex flex-row flex-nowrap items-center gap-1.5 lg:shrink-0 lg:border-l lg:border-zinc-800/80 lg:pl-2.5">
+            <button className="studio basket" type="button" onClick={()=>setTray(true)} aria-label="展開購物車">{previewLines.length} 項 ↑</button>
             <ShoppingBasket className="text-amber-500 shrink-0 self-center lg:w-5 lg:h-5" size={18} aria-hidden />
             <div className="flex-1 min-w-0 flex flex-col justify-center">
               <div
@@ -1676,7 +1685,7 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
               </div>
             </div>
             <div className="flex shrink-0 gap-1 items-stretch">
-              <button
+              <button data-action="clear"
                 type="button"
                 onClick={() => {
                   setCart({});
@@ -1687,7 +1696,7 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
               >
                 清空
               </button>
-              <button
+              <button data-action="submit"
                 type="button"
                 onClick={openSubmitConfirm}
                 disabled={(totalCount <= 0 && !hasCarryoverStock) || checkoutBusy || legacyQuantityReviewRequired}
@@ -1703,6 +1712,7 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
         </div>
       </div>
 
+      {tray&&<div className="studio veil" onClick={()=>setTray(false)}><section role="dialog" aria-label="購物車" onClick={e=>e.stopPropagation()}><header><b>本次叫貨 · {previewLines.length} 項</b><button onClick={()=>setTray(false)}>關閉 ×</button></header>{previewLines.length===0&&<p>還沒選商品，先用 ＋ 加入。</p>}{previewLines.map(l=><div key={l.productId}><b>{l.name}</b><span>{l.qty} {l.unit}</span><strong>$ {(l.qty*l.unitPrice).toLocaleString()}</strong></div>)}<header>批貨合計 <b>$ {totalPayablePrice.toLocaleString()}</b></header><button className="proGold" onClick={()=>setTray(false)}>返回批貨頁</button></section></div>}
       {submitModalOpen && (
         <div
           className="fixed inset-0 z-[200] flex items-end sm:items-center justify-center sm:p-4 bg-black/70 backdrop-blur-sm"
@@ -1812,7 +1822,7 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
               >
                 返回修改
               </button>
-              <button
+              <button data-action="confirm"
                 type="button"
                 onClick={executeCheckout}
                 disabled={checkoutBusy}

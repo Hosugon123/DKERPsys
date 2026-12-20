@@ -594,7 +594,7 @@ export default function Accounting({ userRole }: { userRole: UserRole }) {
           )}
 
           <div className="flex flex-wrap gap-3 pt-1">
-            <button
+            <button data-action="add-entry"
               type="submit"
               disabled={isNewEntrySubmitDisabled}
               className={cn(

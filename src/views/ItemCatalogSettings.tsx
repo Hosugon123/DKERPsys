@@ -454,7 +454,7 @@ export default function ItemCatalogSettings({ embedded, retailOnly }: Props) {
 
       {!retailOnly && (
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-start gap-2 flex-wrap">
-          <button
+          <button data-action="add-item"
             type="button"
             onClick={() => {
               if (deferSaveCatalog) {

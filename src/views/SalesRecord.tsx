@@ -732,7 +732,7 @@ export default function SalesRecord({ userRole }: { userRole: UserRole }) {
               )}
             >
               <div className="relative min-w-0 w-full flex flex-col lg:flex-row">
-                <button
+                <button data-action="edit-sale"
                   type="button"
                   onClick={() => setExpandedId(open ? null : order.id)}
                   className="min-w-0 flex-1 p-4 sm:p-5 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 sm:gap-4 text-left hover:bg-zinc-900/80 transition-colors"
@@ -1196,7 +1196,7 @@ export default function SalesRecord({ userRole }: { userRole: UserRole }) {
                                       <td className="px-1.5 sm:px-2 py-2 p-0">
                                         <div className="flex flex-col items-center gap-0.5 max-w-[9rem] mx-auto">
                                           <div className="flex items-center justify-center gap-0.5 w-full">
-                                            <button
+                                            <button data-action="sold-plus"
                                               type="button"
                                               onClick={() => bumpStallLineValue(item.id, 'out', -1)}
                                               disabled={stallQtyEffectiveNum(line.out) <= 0}
@@ -1246,7 +1246,7 @@ export default function SalesRecord({ userRole }: { userRole: UserRole }) {
                                       <td className="px-1.5 sm:px-2 py-2 p-0">
                                         <div className="flex flex-col items-center gap-0.5 max-w-[9rem] mx-auto">
                                           <div className="flex items-center justify-center gap-0.5 w-full">
-                                            <button
+                                            <button data-action="left-plus"
                                               type="button"
                                               onClick={() => bumpStallLineValue(item.id, 'remain', -1)}
                                               disabled={stallQtyEffectiveNum(line.remain) <= 0}

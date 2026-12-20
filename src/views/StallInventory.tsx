@@ -315,6 +315,9 @@ export default function StallInventory({ userRole }: { userRole: UserRole }) {
     [snap.lines, stallDisplayItems, supplyRetailView]
   );
 
+  const [pendingOnly,setPendingOnly]=useState(false)
+  const pending=rows.filter(r=>r.c.remainUnfilled)
+  const jump=()=>{const el=document.querySelector<HTMLInputElement>('.stock tr[data-status="待盤"] input[placeholder="必填"]');if(el){el.scrollIntoView({block:'center'});el.focus({preventScroll:true})}}
   const estimatedRows = rows.filter(row => row.line.remainSource === 'estimated');
   const estimateSignature = JSON.stringify(estimatedRows.map(row => [row.item.id, row.line.out, row.line.remain]));
   useEffect(() => {
@@ -558,7 +561,7 @@ export default function StallInventory({ userRole }: { userRole: UserRole }) {
               {formatSlashDateTimeFromIso(nowIso)}
             </span>
           </div>
-          <button
+          <button data-action="finish"
             type="button"
             onClick={requestInventoryComplete}
             className="w-full sm:w-auto inline-flex items-center justify-center gap-2 min-h-[44px] px-4 rounded-xl bg-amber-600 text-zinc-950 font-semibold text-sm hover:bg-amber-500"
@@ -583,7 +586,7 @@ export default function StallInventory({ userRole }: { userRole: UserRole }) {
               盤點之叫貨訂單
             </h3>
           </div>
-          <button
+          <button data-action="import-order"
             type="button"
             onClick={onImportFromOrders}
             className="shrink-0 inline-flex items-center justify-center gap-2 min-h-[40px] px-3 rounded-xl border border-amber-800/60 bg-amber-950/40 text-amber-200 text-sm font-semibold hover:bg-amber-900/50"
@@ -927,7 +930,8 @@ export default function StallInventory({ userRole }: { userRole: UserRole }) {
         </section>
       </div>
 
-      <div className="overflow-x-auto rounded-2xl border border-zinc-800 bg-zinc-950/40 -mx-1 px-1">
+      <div className="studio progressBox"><div><b>盤點進度　{rows.length-pending.length} / {rows.length}</b><span>估算 {estimatedRows.length} 項</span></div><progress value={rows.length-pending.length} max={rows.length||1}/><div><button onClick={()=>setPendingOnly(!pendingOnly)}>{pendingOnly?'顯示全部':'只看待盤 '+pending.length+' 項'}</button><button disabled={!pending.length} onClick={jump}>下一個待盤 →</button></div></div>
+      <div data-pending={pendingOnly} className="stock overflow-x-auto rounded-2xl border border-zinc-800 bg-zinc-950/40 -mx-1 px-1">
         <table className="w-full min-w-[860px] text-left text-sm border-collapse">
           <thead>
             <tr className="text-zinc-500 text-xs border-b border-zinc-800 bg-zinc-900/50">
@@ -947,7 +951,8 @@ export default function StallInventory({ userRole }: { userRole: UserRole }) {
           <tbody>
             {rows.map(({ item, c, line }) => (
               <tr
-                key={item.id}
+                key={item.id} data-status={c.remainUnfilled?'待盤':line.remainSource==='estimated'?'估算':c.remain===0&&c.out>0?'售完':'已盤'}
+                onKeyDown={e=>{if(e.key==='Enter'&&(e.target as HTMLInputElement).placeholder==='必填'){e.preventDefault();jump()}}}
                 className="border-b border-zinc-800/70 hover:bg-white/[0.02] text-zinc-200 align-top"
               >
                 <td className="sticky left-0 z-10 bg-zinc-950/95 px-2 sm:px-2.5 py-2 sm:py-2.5 text-rose-300 font-medium whitespace-nowrap text-sm align-top shadow-[4px_0_8px_-4px_rgba(0,0,0,0.45)]">
@@ -975,7 +980,7 @@ export default function StallInventory({ userRole }: { userRole: UserRole }) {
                         inputMode="decimal"
                         aria-label={`${item.name} 帶出`}
                       />
-                      <button
+                      <button data-action="out-plus"
                         type="button"
                         tabIndex={-1}
                         onPointerDown={preventAdjacentInputBlurActivate}
@@ -1025,7 +1030,7 @@ export default function StallInventory({ userRole }: { userRole: UserRole }) {
                         inputMode="decimal"
                         aria-label={`${item.name} 剩餘貨量`}
                       />
-                      <button
+                      <button data-action="remain-plus"
                         type="button"
                         tabIndex={-1}
                         onPointerDown={preventAdjacentInputBlurActivate}
@@ -1036,7 +1041,7 @@ export default function StallInventory({ userRole }: { userRole: UserRole }) {
                       >
                         <Plus size={14} className="mx-auto" />
                       </button>
-                      <button
+                      <button data-action="sold-out"
                         type="button"
                         tabIndex={-1}
                         onPointerDown={preventAdjacentInputBlurActivate}
@@ -1103,7 +1108,7 @@ export default function StallInventory({ userRole }: { userRole: UserRole }) {
         aria-label="盤點完成"
       >
         <div className="rounded-2xl border border-amber-500/40 bg-zinc-950/95 backdrop-blur-md shadow-2xl shadow-black/60 ring-1 ring-amber-500/20 p-2 sm:p-2.5">
-          <button
+          <button data-action="finish"
             type="button"
             onClick={requestInventoryComplete}
             className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[48px] px-4 sm:px-5 rounded-xl bg-amber-600 text-zinc-950 font-semibold text-sm hover:bg-amber-500 active:scale-[0.98] ring-1 ring-amber-400/40"
@@ -1174,7 +1179,7 @@ export default function StallInventory({ userRole }: { userRole: UserRole }) {
               >
                 取消
               </button>
-              <button
+              <button data-action="confirm-count"
                 type="button"
                 onClick={commitInventoryComplete}
                 disabled={stallCountSubmitting || (estimatedRows.length > 0 && !estimateSubmitConfirmed)}

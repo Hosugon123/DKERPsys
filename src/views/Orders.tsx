@@ -1459,7 +1459,7 @@ function OpenStoreOrderSummaryPanel({
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          <button
+          <button data-action="print-sum"
             type="button"
             onClick={handlePrint}
             disabled={summary.orderCount === 0}
@@ -1858,7 +1858,7 @@ const PickingOrderLineRow = memo(function PickingOrderLineRow({
               className="min-w-[4.25rem] w-16 max-w-[7rem] shrink-0 text-center text-[1.521rem] font-bold tabular-nums text-amber-200 bg-zinc-900/80 border border-zinc-600 rounded py-1.5 px-1 box-border"
               aria-label={`${line.name} 叫貨數量，0～${PICK_MAX_Q.toLocaleString()}`}
             />
-            <button
+            <button data-action="increase"
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
@@ -3018,7 +3018,7 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
 
           return (
             <div
-              key={order.id}
+              key={order.id} data-stage={order.status}
               className={cn(
                 'bg-zinc-900 border border-zinc-800 rounded-2xl transition-colors',
                 isExpanded ? 'overflow-visible' : 'overflow-hidden',
@@ -3134,7 +3134,7 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
                       </span>
                     </div>
                   </div>
-                  <button
+                  <button data-action="edit-order"
                     type="button"
                     className="self-end lg:self-auto p-2 text-zinc-500 rounded-lg hover:bg-zinc-800 hover:text-zinc-300 transition-colors shrink-0"
                     onClick={(e) => {

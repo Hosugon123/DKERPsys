@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import './interface.css';
+import { getDefaultMainNavIdsForRole } from './lib/sidebarNavConfig';
+import {LayoutDashboard,ShoppingBasket,ClipboardList,Boxes,Menu,Wallet} from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, useDeferredValue, lazy, Suspense, type ReactNode } from 'react';
 import DeployUpdateBanner from './components/DeployUpdateBanner';
 import GlobalErrorReporter from './components/GlobalErrorReporter';
@@ -56,7 +59,17 @@ function ViewLoadingFallback() {
   return <div className="text-sm text-zinc-500">載入中...</div>;
 }
 
+const shortcuts = [
+  ['dashboard','總覽',LayoutDashboard], ['orders','訂單',ClipboardList],
+  ['procurement','批貨',ShoppingBasket], ['stallInventory','盤點',Boxes],
+  ['accounting','收支',Wallet],
+] as const;
+
 export default function App() {
+  useEffect(() => {
+    document.documentElement.classList.add('dk');
+    return () => document.documentElement.classList.remove('dk');
+  }, []);
   const [session, setSession] = useState<AuthSession | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const userRole: UserRole = session?.role ?? 'employee';
@@ -308,8 +321,24 @@ export default function App() {
           sidebarSwipe={isNarrow ? sidebarSwipe : undefined}
           className="uio-touch-host min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-y-contain px-3 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3 sm:px-4 sm:pt-4 md:px-6 md:pb-6 md:pt-6 lg:px-8 lg:pb-8 lg:pt-8"
         >
-          <div key={`${session.userId}-${session.role}-${deferredView}-${pageRefreshKey}`}>{renderView(deferredView)}</div>
+          <div data-view={deferredView} key={`${session.userId}-${session.role}-${deferredView}-${pageRefreshKey}`}>{renderView(deferredView)}</div>
         </PullToRefresh>
+        {deferredView !== 'procurement' && (
+          <nav className="studio rail" aria-label="常用功能">
+            {shortcuts.map(([view, title, Icon]) =>
+              getDefaultMainNavIdsForRole(userRole).includes(view) ? (
+                <button key={view} aria-current={currentView===view?'page':undefined}
+                  onClick={() => {
+                    setCurrentView(view);
+                    document.querySelector('.uio-touch-host')?.scrollTo(0,0);
+                  }}>
+                  <Icon size={20}/>{title}
+                </button>
+              ) : null
+            )}
+            <button onClick={()=>setIsMobileMenuOpen(true)}><Menu size={20}/>更多</button>
+          </nav>
+        )}
       </div>
       <DeployUpdateBanner />
       </div>

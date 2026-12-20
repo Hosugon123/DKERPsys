@@ -419,7 +419,7 @@ export default function Permissions({
           </p>
         </div>
         {isSuperAdmin && (
-          <button
+          <button data-action="add-user"
             type="button"
             onClick={openAddModal}
             className="px-5 py-2.5 bg-zinc-800 border border-zinc-700 text-amber-500 rounded-lg hover:bg-zinc-700 transition-colors font-medium flex items-center gap-2 self-start sm:self-auto text-sm"
