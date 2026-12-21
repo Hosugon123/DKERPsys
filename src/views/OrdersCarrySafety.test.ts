@@ -26,7 +26,7 @@ async function fixture(attached=false) {
   const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
   await act(async()=>root.render(createElement(Orders,{userRole:'admin'})));
   const click=async(text:string)=>{const button=Array.from(host.querySelectorAll('button')).find(b=>b.textContent?.includes(text));expect(button,`missing ${text}`).toBeTruthy();await act(async()=>button!.click());};
-  await click('查看明細');
+  await act(async () => host.querySelector<HTMLButtonElement>('.orderTile')!.click());
   return {host,root,click};
 }
 it('releases the carry modal after a rejected save and allows retry with the same selection',async()=>{

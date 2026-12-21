@@ -49,7 +49,7 @@ async function fixture() {
     expect(found, text).toBeTruthy(); return found!;
   };
   await act(async () => root.render(createElement(Orders, { userRole: 'admin' })));
-  await act(async () => button('查看明細').click());
+  await act(async () => host.querySelector<HTMLButtonElement>('.orderTile')!.click());
   await act(async () => button('更正批價').click());
   const input = host.querySelector<HTMLInputElement>('input[aria-label="黑輪 批價（每份）"]')!;
   expect(input).toBeTruthy();

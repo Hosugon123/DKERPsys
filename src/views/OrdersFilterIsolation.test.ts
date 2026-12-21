@@ -71,19 +71,20 @@ describe('order filters are transient and isolated', () => {
       a.root.render(createElement(Orders, { userRole: 'admin' }));
       b.root.render(createElement(Orders, { userRole: 'admin' }));
     });
-    expect(a.host.textContent).toContain('fixture-0');
-    expect(a.host.textContent).toContain('fixture-1');
+    expect(Array.from(a.host.querySelectorAll('.orderTile .identity strong')).map(el=>el.textContent)).toContain('屏東高樹');
+    expect(Array.from(a.host.querySelectorAll('.orderTile .identity strong')).map(el=>el.textContent)).toContain('高雄三民');
     const setItem = vi.spyOn(Storage.prototype, 'setItem');
     const refreshCount = refresh.mock.calls.length;
 
+    await act(async()=>button(a.host,'篩選').click());
     await choose(a.host, '#orders-store-filter', '屏東高樹');
-    expect(a.host.textContent).toContain('fixture-0');
-    expect(a.host.textContent).not.toContain('fixture-1');
-    expect(b.host.textContent).toContain('fixture-0');
-    expect(b.host.textContent).toContain('fixture-1');
+    expect(Array.from(a.host.querySelectorAll('.orderTile .identity strong')).map(el=>el.textContent)).toContain('屏東高樹');
+    expect(Array.from(a.host.querySelectorAll('.orderTile .identity strong')).map(el=>el.textContent)).not.toContain('高雄三民');
+    expect(Array.from(b.host.querySelectorAll('.orderTile .identity strong')).map(el=>el.textContent)).toContain('屏東高樹');
+    expect(Array.from(b.host.querySelectorAll('.orderTile .identity strong')).map(el=>el.textContent)).toContain('高雄三民');
     await choose(a.host, '[aria-label="建單星期篩選"]', '7');
-    expect(a.host.textContent).not.toContain('fixture-0');
-    expect(b.host.textContent).toContain('fixture-0');
+    expect(Array.from(a.host.querySelectorAll('.orderTile .identity strong')).map(el=>el.textContent)).not.toContain('屏東高樹');
+    expect(Array.from(b.host.querySelectorAll('.orderTile .identity strong')).map(el=>el.textContent)).toContain('屏東高樹');
     expect(refresh.mock.calls.length).toBe(refreshCount);
     expect(setItem).not.toHaveBeenCalled();
     setItem.mockRestore();
@@ -92,8 +93,10 @@ describe('order filters are transient and isolated', () => {
   it('resets store, weekday, status and custom dates on remount, like page refresh', async () => {
     const { host, root } = mount();
     await act(async () => root.render(createElement(Orders, { userRole: 'admin' })));
+    await act(async()=>button(host,'篩選').click());
     await choose(host, '#orders-store-filter', '屏東高樹');
     await choose(host, '[aria-label="建單星期篩選"]', '7');
+    await act(async()=>button(host,'自訂').click());
     await act(async () => button(host, '自訂時間').click());
     await act(async () => {
       // Native setter exercises React's controlled date inputs.
@@ -108,15 +111,16 @@ describe('order filters are transient and isolated', () => {
       const confirm = Array.from(document.querySelectorAll('button')).find(b => b.textContent === '確定')!;
       confirm.click();
     });
-    await act(async () => button(host, '已盤點').click());
+    await act(async () => host.querySelectorAll<HTMLButtonElement>('.orderTabs button')[1].click());
     expect(button(host, '自訂時間').getAttribute('aria-pressed')).toBe('true');
     await act(async () => root.render(null));
     await act(async () => root.render(createElement(Orders, { userRole: 'admin' })));
+    await act(async()=>button(host,'篩選').click());
     expect((host.querySelector('#orders-store-filter') as HTMLSelectElement).value).toBe('all');
     expect((host.querySelector('[aria-label="建單星期篩選"]') as HTMLSelectElement).value).toBe('');
-    expect(button(host, '本月').getAttribute('aria-pressed')).toBe('true');
-    expect(host.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe('未完成訂單');
-    expect(host.textContent).toContain('fixture-0');
-    expect(host.textContent).toContain('fixture-1');
+    expect(button(host, '不限日期').getAttribute('aria-pressed')).toBe('true');
+    expect(host.querySelector('.orderTabs button[aria-pressed="true"]')?.textContent).toContain('未完成');
+    expect(Array.from(host.querySelectorAll('.orderTile .identity strong')).map(el=>el.textContent)).toContain('屏東高樹');
+    expect(Array.from(host.querySelectorAll('.orderTile .identity strong')).map(el=>el.textContent)).toContain('高雄三民');
   });
 });

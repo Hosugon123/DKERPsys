@@ -39,7 +39,7 @@ async function editingFixture(autoEdit = true) {
     expect(button, `missing button: ${label}`).toBeTruthy();
     await act(async () => button!.click());
   };
-  if (autoEdit) { await click('查看明細'); await click('調整貨量'); }
+  if (autoEdit) { await act(async () => host.querySelector<HTMLButtonElement>('.orderTile')!.click()); await click('調整貨量'); }
   return { host, root, click };
 }
 

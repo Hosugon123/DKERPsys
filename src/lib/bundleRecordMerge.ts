@@ -9,6 +9,7 @@ import { isLegacyBareStallDateKey, scopedStallDateKey } from './scopedStallDateK
 import { mergeDeletionTimes } from './recordDeletion';
 
 export type OrderLikeForMerge = {
+  receipt?: import('./dues').Receipt;
   id: string;
   updatedAt?: string;
   createdAt: string;
@@ -439,6 +440,7 @@ export function mergeOrderLikeRecord<T extends OrderLikeForMerge>(a: T, b: T): T
 
   return {
     ...lineSource,
+    ...((a.receipt||b.receipt)?{receipt:a.receipt&&b.receipt?(a.receipt.at<=b.receipt.at?a.receipt:b.receipt):a.receipt??b.receipt}:{}),
     procurementSubmissionId: lineSource.procurementSubmissionId ?? a.procurementSubmissionId ?? b.procurementSubmissionId,
     status: status ?? lineSource.status,
     statusUpdatedAt: pickMergedStatusUpdatedAt(a, b),

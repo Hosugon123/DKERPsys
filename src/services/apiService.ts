@@ -1,3 +1,4 @@
+import {refreshRemoteBundleNow as refreshForReceipt} from './remoteSyncHub'
 /**
  * 資料存取抽象層（達客 ERP → 本機 lib/*Storage ｜ remote 時自動 PUT /api/sync-bundle）
  *
@@ -802,3 +803,11 @@ export const archives = {
 
 export { getStorageMode, getApiBaseUrl, getAsyncStorageDelayMs, type StorageMode } from './storageMode';
 
+
+export async function receiveBatch(store:string, expected:string){
+ if(getStorageMode()==='remote'){
+  await awaitRemotePushIdle()
+  if(!(await refreshForReceipt('確認收款前核對訂單')))throw new Error('目前無法取得最新訂單，請稍後再試')
+ }
+ return withUiRemoteStorageWriteNow(()=>orderHistory.markBatchReceived(store,expected),'確認加盟收款')
+}
