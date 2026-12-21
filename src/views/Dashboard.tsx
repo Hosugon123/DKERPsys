@@ -1100,6 +1100,7 @@ export default function Dashboard({
   /** 銷售數據表列點選之聚焦日（null 時取區間內最近一筆同名星期） */
   const [stallBoardFocusYmd, setStallBoardFocusYmd] = useState<string | null>(null);
   const dashboardOrderDateRanges = useMemo(() => {
+    if (productChartsOpen && realIsAdmin) return undefined;
     if (stallSalesBoardOpen && (stallSalesBoardRange.kind === 'none'||(!classic&&(realIsAdmin||userRole==="franchisee")))) return undefined;
     const ranges: DashboardOrderDateRange[] = [
       dashboardOrderDateRangeFromPeriod(summaryPeriod),
@@ -1235,11 +1236,11 @@ export default function Dashboard({
 
   /** 總部直營：每日經濟指標（加盟視角略過以降低不必要計算） */
   const hqDirectStallEconomicsByYmd = useMemo(() => {
-    if (!stallSalesBoardOpen || franchiseStallSalesBoardOwnerUserId) return new Map<string, DirectStallDayEconomics>();
+    if (!(stallSalesBoardOpen || (isAdmin && productChartsOpen)) || franchiseStallSalesBoardOwnerUserId) return new Map<string, DirectStallDayEconomics>();
     return timeSync('dashboard.direct-sales.build-hq-economics', () =>
       buildDirectStallEconomicsByYmd(effectiveOrders, HQ_STALL_VIEW),
     );
-  }, [effectiveOrders, franchiseStallSalesBoardOwnerUserId, orderTick, stallSalesBoardOpen]);
+  }, [effectiveOrders, franchiseStallSalesBoardOwnerUserId, orderTick, stallSalesBoardOpen, productChartsOpen, isAdmin]);
 
   /** 指定加盟店：已完成盤點之訂單＋孤立銷售紀錄（加盟零售價視角） */
   const franchiseStoreEconomicsByYmd = useMemo(() => {
@@ -1569,30 +1570,33 @@ export default function Dashboard({
 
   const salesOwner=franchiseStallSalesBoardOwnerUserId
   const canUseSales=isAdmin||!!salesOwner&&(userRole==='franchisee'||realIsAdmin)
-  const salesData=useMemo(()=>{
-    if (!stallSalesBoardOpen || classic || !canUseSales) return null;
+  function collectSales(days:Map<string,DirectStallDayEconomics>,includeAll:boolean,owner?:string|null){
     const snapshots=new Map<string,Part[]>();
     const seen=new Set<string>();
     for(const o of effectiveOrders){
-      if(!orderCountsTowardStallEconomics(o)||(salesOwner?!orderMatchesFranchiseeBusinessDash(o,salesOwner):!bossAllStoreSalesBoard&&!orderIsHeadquartersDirectScoped(o)))continue;
+      if(!orderCountsTowardStallEconomics(o)||(owner?!orderMatchesFranchiseeBusinessDash(o,owner):!includeAll&&!orderIsHeadquartersDirectScoped(o)))continue;
       const ymd=stallSalesBoardRowYmd(o);
-      if(!ymd||!stallSalesEconomicsByYmd.has(ymd))continue;
-      const scope=salesOwner?'scope:franchisee:'+salesOwner:resolveOrderStallStorageScopeId(o)??HQ_SCOPE_ID;
+      if(!ymd||!days.has(ymd))continue;
+      const scope=owner?'scope:franchisee:'+owner:resolveOrderStallStorageScopeId(o)??HQ_SCOPE_ID;
       const key=scope+'/'+o.stallCountBasisYmd;
       if(!o.stallCountSnapshot&&seen.has(key))continue;
       const snap=o.stallCountSnapshot ?? (o.stallCountBasisYmd ? getSalesRecordForStatistics(o.stallCountBasisYmd,scope) : null);
       if(!snap)continue;
       if(!o.stallCountSnapshot)seen.add(key);
       const parts=snapshots.get(ymd)??[];
-      parts.push(salesOwner?{snap,retailView:FRANCHISE_STALL_VIEW,franchiseeOwnerUserId:salesOwner}:{snap,...retailViewForStallOrder(o)});
+      parts.push(owner?{snap,retailView:FRANCHISE_STALL_VIEW,franchiseeOwnerUserId:owner}:{snap,...retailViewForStallOrder(o)});
       snapshots.set(ymd,parts);
     }
-    if(!bossAllStoreSalesBoard)for(const ymd of stallSalesEconomicsByYmd.keys()){
+    if(!includeAll)for(const ymd of days.keys()){
       if(snapshots.has(ymd))continue;
-      const snap=getSalesRecordForStatistics(ymd,salesOwner?'scope:franchisee:'+salesOwner:HQ_SCOPE_ID);
-      if(snap)snapshots.set(ymd,[salesOwner?{snap,retailView:FRANCHISE_STALL_VIEW,franchiseeOwnerUserId:salesOwner}:{snap,retailView:HQ_STALL_VIEW}]);
+      const snap=getSalesRecordForStatistics(ymd,owner?'scope:franchisee:'+owner:HQ_SCOPE_ID);
+      if(snap)snapshots.set(ymd,[owner?{snap,retailView:FRANCHISE_STALL_VIEW,franchiseeOwnerUserId:owner}:{snap,retailView:HQ_STALL_VIEW}]);
     }
-    return buildSalesDays(stallSalesEconomicsByYmd,snapshots)
+    return buildSalesDays(days,snapshots)
+  }
+  const salesData=useMemo(()=>{
+    if (!stallSalesBoardOpen || classic || !canUseSales) return null;
+    return collectSales(stallSalesEconomicsByYmd,bossAllStoreSalesBoard,salesOwner)
   },[stallSalesBoardOpen,classic,realIsAdmin,viewAsFranchisee,userRole,salesOwner,canUseSales,effectiveOrders,bossAllStoreSalesBoard,stallSalesEconomicsByYmd,getSalesRecordCached]);
   const focusDayWeekdayIdx = useMemo(
     () => (calendarWeekFocusYmd ? mondayFirstWeekdayIndexFromYmd(calendarWeekFocusYmd) : null),
@@ -1804,12 +1808,14 @@ export default function Dashboard({
   );
 
   const adminDirectProducts = useMemo(() => {
-    if (!isAdmin) return [];
-    return aggregateProductRevenue(
-      adminProductChartOrders,
-      (o) => orderIsHeadquartersDirectScoped(o),
-    );
-  }, [adminProductChartOrders, isAdmin]);
+    if(!isAdmin||!productChartsOpen)return [];
+    const {startYmd,endYmd}=resolveDashboardPeriodYmd(productChartsPeriod)
+    const {goods,all}=collectSales(hqDirectStallEconomicsByYmd,false)
+    const days=all.filter(x=>x.date>=startYmd&&x.date<=endYmd)
+    const rows=goods.map((g,i)=>({id:i,name:g.name,qty:days.reduce((v,d)=>v+d.lines[i].sold,0),revenue:days.reduce((v,d)=>v+d.lines[i].rev,0)})).filter(x=>x.revenue>0).sort((a,b)=>b.revenue-a.revenue)
+    const total=rows.reduce((s,r)=>s+r.revenue,0)
+    return rows.map(r=>({...r,pct:total?r.revenue/total*100:0}))
+  },[isAdmin,productChartsOpen,productChartsPeriod,hqDirectStallEconomicsByYmd,effectiveOrders,orderTick]);
 
   const adminFranchiseRevenueScopeOptions = useMemo(() => {
     if (!isAdmin) return [] as Array<{ key: string; label: string }>;
@@ -2755,7 +2761,7 @@ export default function Dashboard({
                 <>
                   <h3 className="text-lg font-medium text-zinc-100">商品營收佔比</h3>
                   <p className="text-xs text-zinc-500 mt-1.5 leading-relaxed">
-                    依訂單建單日・{dashboardPeriodLabel(productChartsPeriod)}・直營與加盟批貨
+                    {dashboardPeriodLabel(productChartsPeriod)}・直營盤點銷額與加盟批貨
                     <span className="text-zinc-600 ml-1">（點此展開）</span>
                   </p>
                 </>
@@ -2784,7 +2790,7 @@ export default function Dashboard({
                   isNarrow ? 'flex-col items-stretch' : 'flex-row flex-wrap items-center justify-between',
                 )}
               >
-                <p className="text-xs text-zinc-500 shrink-0">商品營收排行區間（依訂單建單日）</p>
+                <p className="text-xs text-zinc-500 shrink-0">直營依盤點營業日 · 加盟依訂單建單日</p>
                 <DashboardMonthCustomRangePicker
                   value={productChartsPeriod}
                   onChange={setProductChartsPeriod}
@@ -2798,7 +2804,7 @@ export default function Dashboard({
                   totalRevenue={adminDirectProducts.reduce((s, r) => s + r.revenue, 0)}
                   showAll={showAllDirect}
                   onToggleShowAll={() => setShowAllDirect((v) => !v)}
-                  emptyText="尚無直營已完成訂單。"
+                  emptyText="此區間尚無直營盤點銷額。"
                 />
               </div>
               <div className="border-t border-zinc-800 pt-4">

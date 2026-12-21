@@ -19,7 +19,7 @@ export default function CheckGoods({slips,adjust}:{slips:Slip[],adjust?:AdjustCo
  const entries=[...items].map(([key,x])=>({...x,key,sig:JSON.stringify(x.signature.sort())}))
  const done=entries.filter(x=>checked[x.key]===x.sig).length
  function save(a:typeof checked){set(a);try{localStorage.setItem(storageKey,JSON.stringify(a));warn(false)}catch{warn(true)}}
- return <details className="verify"><summary><ClipboardCheck size={18}/>出貨核對 <span>{done} / {items.size} 項</span><ChevronDown size={17}/></summary>
+ return <details className="verify" data-complete={done===items.size&&done>0}><summary><ClipboardCheck size={18}/>出貨核對 <span>{done} / {items.size} 項</span><ChevronDown size={17}/></summary>
  {failed&&<p role="alert">無法儲存核對進度，請勿重新整理。</p>}
  <progress value={done} max={entries.length||1}/>
  <p>依列印總和核對全部待出貨訂單。勾選只存於此裝置，不會出貨。確認調量會修改指定訂單與金額。</p>
