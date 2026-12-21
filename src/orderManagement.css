@@ -134,3 +134,22 @@ html.dk .orderWorkspace>details summary h3{font-size:16px}
  .dk .orderWorkspace .slim .identity strong{font-size:16px}
  .dk .orderWorkspace .slim .when{font-size:12px}
 }
+
+/* Highlight the existing franchise receipt control without changing its hit area or workflow. */
+.dk details.receive > summary {
+  margin: 8px 0;
+  padding: 6px 10px;
+  background: var(--warm);
+  color: var(--a);
+  border: 1px solid currentColor;
+  border-inline-start-width: 5px;
+  border-radius: 12px;
+  gap: 6px;
+}
+.dk details.receive > summary strong { font-size:16px; font-weight:800; flex-shrink:0 }
+.dk details.receive > summary span { color:inherit; text-align:right; line-height:1.45; font-variant-numeric:tabular-nums }
+.dk details.receive > summary:after { flex-shrink:0; font-weight:800 }
+.dk details.receive > summary:focus-visible { outline: 2px solid currentColor; outline-offset:2px }
+.dk details.receive:has([role="status"]) > summary { background:var(--in); color:var(--mint) }
+.dk details.receive progress { accent-color:var(--a) }
+.dk details.receive:has([role="status"]) progress { accent-color:var(--mint) }
