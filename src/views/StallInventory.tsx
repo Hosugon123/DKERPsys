@@ -1,3 +1,4 @@
+import Thumb from '../Thumb'
 import { useCallback, useEffect, useMemo, useRef, useState, type SyntheticEvent } from 'react';
 import {
   Boxes,
@@ -200,7 +201,7 @@ export default function StallInventory({ userRole }: { userRole: UserRole }) {
   usePersistWorkDraft(
     WORK_DRAFT_IDS.stallInventory,
     { basisYmd: stallBasisYmd, viewOrderId, snap },
-    stallDirty,
+    stallDirty, 0,
   );
 
   useEffect(() => {
@@ -247,7 +248,7 @@ export default function StallInventory({ userRole }: { userRole: UserRole }) {
         ...prev,
         lines: {
           ...prev.lines,
-          [id]: { ...prev.lines[id], [key]: value, ...(key === 'remain' ? { remainSource: 'counted' as const } : {}) },
+          [id]: { ...prev.lines[id], [key]: value, ...(key === 'remain' ? { soldAt:undefined, remainSource: 'counted' as const } : {}) },
         },
       }));
     },
@@ -536,6 +537,32 @@ export default function StallInventory({ userRole }: { userRole: UserRole }) {
     setTimeout(() => setRecomputeMsg(null), 7000);
   };
 
+
+  const [thumb,openThumb]=useState(false)
+  const first=useRef(true)
+  function beginCount(){
+    if(!viewOrder)return
+    if(!rows.some(x=>x.c.out>0))onImportFromOrders()
+    openThumb(true)
+  }
+  useEffect(()=>{
+    if(!first.current||!viewOrder)return
+    first.current=false
+    const t=setTimeout(()=>{if(!rows.some(r=>r.c.out>0))onImportFromOrders();openThumb(true)},100)
+    return ()=>{clearTimeout(t);first.current=true}
+  },[viewOrderId,!!viewOrder])
+  function countSave(ids:string[],remain:string,soldAt?:string){
+    setSnap(p=>{
+      const lines={...p.lines}
+      for(const id of ids)lines[id]={...lines[id],remain,remainSource:'counted',...{soldAt:soldAt||undefined}}
+      return {...p,lines}
+    })
+  }
+  function review(){
+    countSave(rows.filter(x=>x.c.out===0&&x.c.remainUnfilled).map(x=>x.item.id),'0')
+    openThumb(false)
+    requestAnimationFrame(()=>document.getElementById('stallRevenue')?.scrollIntoView({block:'center'}))
+  }
   return (
     <fieldset disabled={stallCountSubmitting} className="min-w-0 border-0 p-0 space-y-4 max-w-[1600px] mx-auto pb-24"
       onClickCapture={(e) => {
@@ -544,6 +571,8 @@ export default function StallInventory({ userRole }: { userRole: UserRole }) {
       onChangeCapture={(e) => {
         if (stallSubmitInFlightRef.current) e.stopPropagation();
       }}>
+      <button type="button" className="thumbLaunch" disabled={!viewOrder} onClick={beginCount}>單手盤點 · 試用版</button>
+      {thumb&&viewOrder&&rows.some(x=>x.c.out>0)&&<Thumb key={viewOrder.id} rows={rows} label={resolveOrderStoreLabel(viewOrder)+' · '+stallBasisYmd.slice(5)} close={()=>openThumb(false)} review={review} save={countSave}/>}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <h2 className="text-2xl sm:text-3xl font-bold tracking-tight flex items-center gap-2">
@@ -842,7 +871,7 @@ export default function StallInventory({ userRole }: { userRole: UserRole }) {
               <input
                 type="text"
                 inputMode="decimal"
-                value={snap.actualRevenue}
+                id="stallRevenue" value={snap.actualRevenue}
                 onChange={(e) => setSnap((p) => ({ ...p, actualRevenue: e.target.value }))}
                 className="w-full min-h-11 rounded-lg border border-zinc-600 bg-zinc-900 px-3 py-2.5 text-base text-amber-100 font-mono tabular-nums shadow-inner"
                 placeholder="0"

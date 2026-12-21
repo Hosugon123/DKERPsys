@@ -1,0 +1,67 @@
+.dk:has(.thumb) .dk-shell{visibility:hidden}
+.dk .thumb,.dk .thumbLaunch{color:var(--fg);font-variant-numeric:tabular-nums}
+.dk .thumb{position:fixed;z-index:9999;top:0;left:50%;transform:translateX(-50%);width:min(100%,540px);height:100dvh;max-height:var(--dk-visible-height,100dvh);padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);display:flex;flex-direction:column;background:var(--base);font-size:15px;overscroll-behavior:none}
+.dk .thumb button,.dk .thumbLaunch{touch-action:manipulation;min-height:44px;border-radius:12px;display:flex;align-items:center;justify-content:center;gap:6px;font-weight:650;cursor:pointer}
+.dk .thumb button:active{filter:brightness(.88);transform:scale(.98)}
+.dk .thumb button:disabled{opacity:.5}
+.dk .thumb strong,.dk .thumb b{font-weight:750}
+.dk .thumb small{display:block;font-size:12px;color:var(--dim);font-weight:500}
+.dk .thumbHead,.dk .thumbValue,.dk .thumbTabs,.dk .thumbActions{display:flex;align-items:center;gap:7px}
+.dk .thumbHead{background:var(--card);padding:7px 14px 7px 4px;font-size:18px}
+.dk .thumbHead button{width:44px}
+.dk .thumb strong{color:var(--a)}
+.dk .thumbHead strong,.dk .thumbValue strong{margin-left:auto;text-align:right}
+.dk .thumb progress{width:100%;height:4px;appearance:none;border:none;flex-shrink:0}
+.dk .thumb progress::-webkit-progress-bar{background:var(--edge)}
+.dk .thumb progress::-webkit-progress-value{background:#d69635}
+.dk .thumbTabs{padding:9px 12px;font-size:14px}
+.dk .thumbTabs button{flex:1;background:var(--card)}
+.dk .thumbTabs button:nth-child(2){flex:1.32}
+.dk .thumbTabs button[aria-pressed=true],.dk .thumbLine>button+button,.dk .thumbActions>button+button,.dk .thumbValue button{background:var(--warm);color:var(--a)}
+.dk .thumbList{min-height:0;flex:1;overflow:auto;overscroll-behavior:contain;padding:0 10px 6px}
+.dk .thumbLine{display:flex;align-items:center;padding:5px 7px 5px 11px;background:var(--card);border:1px solid var(--edge);border-radius:14px;margin-bottom:6px;gap:6px}
+.dk .thumbLine.done{background:var(--in);color:var(--dim)}
+.dk .thumbLine.done small{color:var(--mint)}
+.dk .thumbLine[aria-current=true]{border-color:var(--a);background:var(--selected)}
+.dk .thumbLine>button:first-child{flex:1;min-width:0;display:grid;grid-template-columns:1.5fr 1fr 1fr;text-align:left;gap:4px;min-height:55px;font-size:15px;overflow-wrap:anywhere}
+.dk .thumbLine>button:first-child>div+div{text-align:right}
+.dk .thumbLine>button+button,.dk .thumbValue button{width:49px;font-size:14px;flex-shrink:0}
+.dk .thumbPad,.dk .thumbFoot{background:var(--card);padding:8px 12px;border-top:1px solid var(--edge);max-height:77%;overflow:auto}
+.dk .thumbFoot small{text-align:center}
+.dk .thumbKeys{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:6px}
+.dk .thumbKeys button{min-height:clamp(44px,6.5dvh,58px);background:var(--in);font-size:22px;border:1px solid var(--edge)}
+.dk .thumbKeys button:nth-child(4n){color:var(--a);font-size:18px;background:var(--warm)}
+.dk .thumbActions{margin-top:8px}
+.dk .thumbActions button{min-height:50px;flex:1}
+.dk .thumbActions .primary,.dk .thumbLaunch{flex:1.55;background:#f4be5d;color:#372103;font-size:17px}
+.dk .thumbLaunch{width:100%;padding:10px}
+.dk .thumbValue{font-size:17px}
+.dk .thumbValue strong{font-size:21px}
+.dk .thumbPad label{display:flex;align-items:center;gap:10px;color:var(--mint)}
+.dk .thumbPad select{font-size:16px;background:var(--in);min-height:44px;border:1px solid var(--edge);border-radius:9px;padding:0 10px;color:var(--fg)}
+.dk .thumbPad [role=alert]{color:#ce4b41;font-weight:bold}
+.dk .thumbFocus{background:var(--card);border:1px solid var(--edge);border-radius:19px;text-align:center;padding:clamp(10px,3vh,30px) 6px}
+.dk .thumbFocus h2{font-size:32px;font-weight:800;margin:8px 0}
+.dk .thumbFocus p{color:var(--dim);line-height:1.8}
+@media(max-width:360px){.dk .thumbLine>button:first-child{font-size:13px}.dk .thumb small{font-size:11px}.dk .thumbTabs{font-size:12px}}
+.dk .thumbLine>button+button{order:-1}
+.dk .thumbLine{padding-inline:6px 10px}
+.dk .thumbLine.done:not([aria-current=true]){opacity:.83}
+.dk .thumbKeys{grid-template-columns:1fr 1fr 1fr .8fr}
+
+.dk .thumb .thumbPad,.dk .thumb .whenSheet{background:var(--faint);border-radius:22px 22px 0 0;border-top:3px solid #da962c;box-shadow:0 -10px 24px #09152626;position:relative;padding:10px 12px}
+.dk .thumb .thumbValue{padding:0 0 9px;border-bottom:1px solid var(--edge);gap:12px}
+.dk .thumb .thumbValue small{display:flex;align-items:center;gap:5px;color:var(--dim)}
+.dk .thumb .thumbValue strong{background:var(--warm);padding:6px 10px;border-radius:12px}
+.dk .thumb .thumbKeys{margin-top:10px}
+.dk .thumb .thumbKeys button:not(:nth-child(4n)){background:var(--card);box-shadow:0 2px 1px #0001}
+.dk .thumb .thumbLine[aria-current=true]{box-shadow:inset 4px 0 var(--a)}
+.dk .thumb .whenShade{position:absolute;inset:0;display:flex;align-items:flex-end;z-index:5;background:#09152385;backdrop-filter:blur(2px)}
+.dk .thumb .whenSheet{width:100%;padding:18px 15px calc(12px + env(safe-area-inset-bottom));max-height:96%;overflow-y:auto}
+.dk .thumb .whenSheet header{display:flex;align-items:center;gap:9px;color:var(--a);font-size:21px}
+.dk .thumb .whenSheet p{font-size:14px;color:var(--dim);margin:6px 0 14px}
+.dk .thumb .whenGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:14px}
+.dk .thumb .whenGrid button{background:var(--card);color:var(--fg);border:1px solid var(--edge);min-height:52px;font-size:19px}
+.dk .thumb .whenGrid button[aria-pressed=true]{color:var(--a);border:2px solid currentColor;background:var(--warm)}
+.dk .thumb .whenSheet .primary{font-size:16px;flex:2}
+@media(prefers-reduced-motion:no-preference){.dk .thumb .whenSheet{animation:showTimes .18s ease-out}@keyframes showTimes{from{transform:translateY(25px);opacity:.65}}}
