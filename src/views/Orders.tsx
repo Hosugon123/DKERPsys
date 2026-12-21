@@ -1,3 +1,4 @@
+import {dueRow} from '../lib/dues'
 import Dues from '../Dues'
 import {prepareAdjustment,type AdjustConfig} from '../AdjustPick'
 import {orderMatchesSessionScope} from '../lib/orderHistoryStorage'
@@ -2869,9 +2870,7 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
         <h2>訂單管理</h2>
           <button type="button" aria-expanded={summaryOpen} onClick={()=>{fold(!summaryOpen);localStorage.setItem('orderSummary',summaryOpen?'off':'on')}}>今日 {localCalendarDay.slice(5).replace('-','/')} · <span>{todayOrders.length} 筆　{summaryOpen?'收合':'展開'}</span><NextIcon size={15}/></button>
       </div>
-      {(isHeadquarters||userRole==='franchisee')&&rawList.length>0&&<Dues boss={isHeadquarters} rows={rawList.filter(o=>isHeadquarters||orderMatchesSessionScope(o)).map(o=>({
-        id:o.id,store:resolveOrderStallStorageScopeId(o),name:orderStoreLabelForSummary(o),time:Date.parse(o.createdAt),cents:Math.round(Number(o.totalAmount)*100),shipped:o.status==='已完成',cancel:o.status==='已取消'
-      })).filter(r=>r.store.startsWith('scope:franchisee:'))}/>}
+      {(isHeadquarters||userRole==='franchisee')&&rawList.length>0&&<Dues reload={reloadOrdersFromLocal} boss={isHeadquarters} rows={rawList.filter(o=>isHeadquarters||orderMatchesSessionScope(o)).map(o=>dueRow(o,resolveOrderStallStorageScopeId(o),orderStoreLabelForSummary(o))).filter(r=>r.store.startsWith('scope:franchisee:'))}/>}
       {summaryOpen&&<div className="todayBox"><div>{[['待出貨',todayOrders.filter(isOpenStoreOrderForSummary).length],['待盤點',todayOrders.filter(o=>o.status==='已完成'&&!orderHasStallCountCompleted(o)).length],...(hideOrderBatchPriceFromEmployee?[]:[['叫貨總額',price(todayTotal)]])].map(([k,v])=><div key={k}><small>{k}</small><b>{v}</b></div>)}</div></div>}
       {carryActionError && <p role="alert" className="border-y border-rose-700 py-3 text-sm text-rose-300">{carryActionError}</p>}
 

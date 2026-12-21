@@ -1,3 +1,5 @@
+import {dues,dueRow,stamp,type Receipt} from './dues'
+import {readSession as receiptSession} from './authSession'
 import { mergeOrderLikeRecord, recordUpdatedAtMs } from './bundleRecordMerge';
 import { mergeSalesRecordWithCatalog, normalizeSalesRecordForWrite, type SalesRecordDaySnapshot } from './salesRecordStorage';
 import { roundProcurementQty } from './stallMath';
@@ -49,6 +51,7 @@ export function orderConsumableLinesAmountTotal(lines: OrderHistoryLine[]): numb
 export type FranchiseOrderStatus = '待出貨' | '已完成' | '已取消';
 
 export type OrderHistoryEntry = {
+  receipt?: Receipt;
   id: string;
   /** 實際送出叫貨之時間（ISO，下單時間） */
   createdAt: string;
@@ -139,6 +142,7 @@ export function tombstoneDeletedOrderId(orderId: string): void {
 }
 
 export type FranchiseManagementOrder = {
+  receipt?: Receipt;
   id: string;
   createdAt: string;
   /** 訂單歸屬曆法日 YYYY-MM-DD；舊資料無此欄時以 createdAt 之本地日視同訂單日 */
@@ -632,6 +636,7 @@ function franchiseMgmtToHistoryEntry(m: FranchiseManagementOrder): OrderHistoryE
     storeLabel: m.storeLabel,
     status: m.status,
     statusUpdatedAt: m.statusUpdatedAt,
+    receipt: m.receipt,
     actorRole: 'admin',
     scopeId: m.scopeId,
     actorUserId: m.actorUserId,
@@ -1831,4 +1836,23 @@ export function listOrdersWithStallCountCompleted(): OrderHistoryEntry[] {
     return ta < tb ? 1 : ta > tb ? -1 : 0;
   });
   return sorted.filter((e) => canAccessOrderInManagementList(e, ctx));
+}
+
+export function markBatchReceived(store:string, expected:string){
+ const actor=receiptSession()
+ if(actor?.role!=='admin'||!store.startsWith('scope:franchisee:'))throw new Error('僅總部可確認加盟貨款')
+ const rows=listAllMergedOrdersFromStores().filter(o=>resolveOrderDataScopeId(o)===store).map(o=>dueRow(o,store,''))
+ const g=dues(rows)[0]?.current
+ if(!g||stamp(g)!==expected||!g.orders.every(o=>o.shipped)||g.sum<0)throw new Error('貨款已確認或訂單已變更，請重新核對')
+ const at=new Date().toISOString()
+ const amounts=new Map(g.orders.map(o=>[o.id,o.cents]))
+ const history=loadOrderHistoryAllEntries(), management=loadFranchiseManagementOrdersAll()
+ function update<T extends StoredOrder>(o:T):T{
+   if(!amounts.has(o.id))return o
+   if(o.receipt||resolveOrderDataScopeId(o)!==store)throw new Error('訂單資料不一致，請重新核對')
+   return {...o,updatedAt:nextOrderRevisionIso(o.id),receipt:{at,by:actor!.userId,cents:amounts.get(o.id)!}}
+ }
+ const h=history.map(update),m=management.map(update)
+ if(h.some((o,i)=>o!==history[i]))saveOrderHistory(h)
+ if(m.some((o,i)=>o!==management[i]))saveFranchiseManagementOrders(m)
 }
