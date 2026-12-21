@@ -118,8 +118,9 @@ html.dk{--base:#0b1017;--card:#161f2b;--in:#0e1620;--faint:#202c3c;--edge:#2a394
 .dk [data-view=dashboard] .rounded-xl:has(>.moneyGrid){padding:0;background:none!important;border:none!important}
 @media(min-width:920px){.dk .moneyGrid{grid-template-columns:repeat(4,minmax(0,1fr))}.dk .moneyGrid .revenue{grid-column:span 2;grid-row:span 2}.dk .moneyGrid>div:last-child{grid-column:1/-1}}
 @media(max-width:767px){
-.dk .rail{display:flex;justify-content:space-evenly;align-items:center;background:var(--in);border-top:1px solid var(--edge);padding:3px 4px max(4px,env(safe-area-inset-bottom));position:relative;z-index:25;flex-shrink:0}
-.dk .rail button{display:flex;flex:1;flex-direction:column;align-items:center;justify-content:center;gap:2px;color:var(--dim);font-size:11px;min-height:49px}
+.dk .rail{display:flex;justify-content:space-evenly;align-items:center;background:var(--in);border-top:1px solid var(--edge);padding:2px 4px clamp(3px,calc(env(safe-area-inset-bottom,0px) - 17px),18px);position:relative;z-index:25;flex-shrink:0}
+.dk .rail button{display:flex;flex:1;flex-direction:column;align-items:center;justify-content:center;gap:1px;color:var(--dim);font-size:11px;min-height:46px}
+html.dk .uio-touch-host:has(~ .rail){padding-bottom:10px}
 .dk .rail button[aria-current]{background:var(--warm);color:var(--a)}
 .dk .procurement-checkout-dock{margin-bottom:0;padding-bottom:max(4px,env(safe-area-inset-bottom))}
 .dk .procurement-checkout-dock>div{padding:7px 8px}

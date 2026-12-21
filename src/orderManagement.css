@@ -1,0 +1,85 @@
+.dk .orderWorkspace{font-variant-numeric:tabular-nums}
+.dk .orderWorkspace>h2{font-size:22px;line-height:32px}
+.dk .orderWorkspace :is(.todayBox>button,.lookup,.scopeLine,.listMode,.verify summary,.identity){display:flex;align-items:center;justify-content:space-between;gap:8px}
+.dk .orderWorkspace :is(.lookup>button,.orderTabs button,.quickDates button,.listMode button,.verify>button){min-height:40px;font-size:14px;padding:6px 12px;background:var(--in);color:var(--dim)}
+.dk .orderWorkspace :is(.orderTabs,.quickDates,.listMode>div){display:flex;gap:4px}
+.dk .orderWorkspace .orderTabs button{flex:1;padding:5px 1px;white-space:nowrap}
+.dk .orderWorkspace .orderTabs b{font-size:12px}
+.dk .orderWorkspace .quickDates{flex-wrap:wrap}
+.dk .orderWorkspace :is(.orderTabs,.listMode,.quickDates) button[aria-pressed=true],.dk .orderWorkspace .lookup>button[aria-expanded=true]{background:var(--warm);color:var(--a);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--a) 40%,transparent)}
+.dk .orderWorkspace .todayBox>button{width:100%;min-height:36px;font-size:15px;color:var(--fg)}
+.dk .orderWorkspace .todayBox>button span,.dk .orderWorkspace .scopeLine button{color:var(--a);font-size:13px}
+.dk .todayBox>div{display:flex;justify-content:space-between;padding:10px 4px;border-top:1px solid var(--edge)}
+.dk .todayBox>div>div{display:grid;flex:1;text-align:center;color:var(--dim);font-size:15px}
+.dk .todayBox>div>div+div{border-left:1px solid var(--edge)}
+.dk .todayBox b{font-size:19px;color:var(--fg)}
+.dk .todayBox>div>div:last-child b{color:var(--a)}
+.dk .lookup label{flex:1;display:flex;align-items:center;min-width:0;position:relative}
+.dk .lookup label svg{position:absolute;left:10px;color:var(--dim)}
+.dk .lookup input{width:100%;border-radius:11px;border:1px solid var(--edge);min-height:42px;padding:6px 4px 6px 30px;font-size:16px}
+.dk .lookup input::placeholder{font-size:13px}
+.dk .lookup>button{display:flex;gap:5px;align-items:center}
+.dk .scopeLine{font-size:12px;color:var(--dim);margin-top:4px}
+.dk .scopeLine button{min-height:30px}
+.dk .orderWorkspace .verify{padding:0 14px;background:var(--card);border:1px solid var(--edge);border-radius:15px}
+.dk .verify summary{list-style:none;min-height:48px;color:var(--fg);font-size:15px;font-weight:700;cursor:pointer}
+.dk .verify summary::-webkit-details-marker{display:none}
+.dk .verify summary span{margin-left:auto;font-size:13px;color:var(--a)}
+.dk .verify[open] summary svg:last-child{transform:rotate(180deg)}
+.dk .verify progress{display:block;width:100%;height:7px;accent-color:var(--mint)}
+.dk .verify p{font-size:12px;color:var(--dim);margin:8px 0}
+.dk .verifyGrid{overflow:auto;margin-bottom:12px}
+.dk .verify table{width:100%;font-size:13px}
+.dk .verify th,.dk .verify td{text-align:center;min-width:57px;padding:7px 3px;border-bottom:1px solid var(--edge)}
+.dk .verify th:first-child{position:sticky;left:0;background:var(--card);min-width:78px;text-align:left}
+.dk .verify label{display:flex;align-items:center;gap:6px;cursor:pointer;min-height:36px}
+.dk .verify input{width:20px;height:20px;accent-color:var(--mint)}
+.dk .verify [data-done=true]>*{color:var(--mint);background:var(--in)}
+.dk .verify>button{margin-bottom:10px}
+.dk .orderTile{display:grid;width:100%;padding:14px 15px;gap:6px;background:var(--card);color:var(--fg);text-align:left;font-size:14px;line-height:1.45;overflow-wrap:anywhere}
+.dk .identity strong{font-size:17px}
+.dk .identity em{font-size:12px;background:var(--warm);color:var(--a);border-radius:7px;padding:3px 7px;font-style:normal;margin-left:auto;white-space:nowrap}
+.dk [data-stage="已完成"] .identity em{color:var(--mint);background:var(--in)}
+.dk .identity svg{color:var(--dim)}
+.dk .orderTile :is(.who,.when,.amounts){font-size:13px;font-weight:450;color:var(--dim)}
+.dk .orderTile .who{display:grid;gap:3px}
+.dk .orderTile .amounts{display:flex;background:var(--in);border-radius:11px;padding:8px 12px;margin:3px 0}
+.dk .amounts span{flex:1}
+.dk .amounts b{display:block;font-size:18px;color:var(--fg)}
+.dk .amounts span:first-child b{color:var(--a)}
+.dk .orderTile.slim{grid-template-columns:minmax(0,1fr) auto;align-items:center;padding:12px;gap:4px}
+.dk .slim .identity svg{display:none}
+.dk .slim .amounts{grid-column:2;grid-row:1/3;text-align:right;background:none;padding:0 0 0 8px}
+@media(min-width:1100px){.dk .orderTile:not(.slim){grid-template-columns:1fr 1fr 1fr;align-items:center;column-gap:18px}.dk .orderTile:not(.slim) .when{grid-column:1}.dk .orderTile:not(.slim) .amounts{grid-area:1/2/3/3}.dk .orderTile .who{grid-area:1/3/3/4}}
+@media(max-width:767px){
+html.dk .orderWorkspace>section[aria-label="訂單篩選"]{padding:9px 11px 6px!important}
+html.dk .orderWorkspace>section[aria-label="訂單篩選"]>*{margin-block:0 6px}
+html.dk .orderWorkspace>section[aria-label="訂單篩選"]>.scopeLine{margin:0}
+html.dk .orderWorkspace>details summary:has([data-action=print-sum]){padding:11px 13px;gap:8px}
+html.dk .orderWorkspace>details summary h3{font-size:16px}
+}
+.dk .orderTile .identity svg{display:block;transform:rotate(90deg);flex-shrink:0;color:var(--a)}
+.dk .orderTile[aria-expanded=true]{background:var(--selected);border-radius:14px 14px 0 0}
+.dk .orderTile[aria-expanded=true] .identity svg,.dk .closeOrder svg{transform:rotate(-90deg)}
+.dk .orderMeta summary,.dk .closeOrder{display:flex;align-items:center;min-height:46px;padding:8px 14px;cursor:pointer;color:var(--a);font-size:14px;font-weight:650}
+.dk .orderMeta summary{justify-content:space-between;background:var(--in)}
+.dk .orderMeta summary::-webkit-details-marker{display:none}
+.dk .orderMeta summary:after{content:"＋"}
+.dk .orderMeta[open] summary:after{content:"－"}
+.dk .inlineOrder .closeOrder{justify-content:center;width:100%;gap:6px;background:var(--warm);min-height:50px;border-radius:0 0 14px 14px}
+.dk .inlineOrder{min-width:0;overflow-wrap:anywhere}
+@media(max-width:767px){.dk .inlineOrder>div{padding:12px 8px}.dk .slim .identity{flex-wrap:wrap;gap:4px}.dk .slim .identity strong{font-size:15px}}
+.dk .receive{padding:0 12px;background:var(--card);border-top:1px solid var(--edge)}
+.dk .receive summary,.dk .receive label,.dk .receiveTools{display:flex;align-items:center;gap:12px;min-height:54px;cursor:pointer}
+.dk .receive summary::-webkit-details-marker{display:none}
+.dk .receive summary:after{content:'⌄';font-size:20px}
+.dk .receive[open] summary:after{content:'⌃'}
+.dk .receive span{margin-left:auto;font-weight:700;color:var(--a)}
+.dk .receive summary span{font-size:13px}
+.dk .receive p{font-size:13px;color:var(--dim);padding:8px 0}
+.dk .receive progress{width:100%;height:7px;display:block;accent-color:var(--mint)}
+.dk .receive button{min-height:44px;color:var(--dim);padding:5px 12px;font-size:14px}
+.dk .receive button[aria-pressed=true]{color:var(--a);background:var(--warm)}
+.dk .receive label{font-size:17px;border-top:1px solid var(--edge);padding:5px 8px}
+.dk .receive input{width:27px;height:27px;accent-color:var(--mint);flex-shrink:0}
+.dk .receive [data-done=true],.dk .receive [data-done=true] span{color:var(--mint);background:var(--in)}

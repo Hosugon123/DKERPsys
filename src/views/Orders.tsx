@@ -1,3 +1,9 @@
+import Receive from '../Receive'
+import {useLayoutEffect} from 'react'
+import CheckGoods from '../CheckGoods'
+import '../orderManagement.css'
+import {SlidersHorizontal as OptionsIcon,ChevronRight as NextIcon,Search as FindIcon} from 'lucide-react'
+import {shift,range} from '../salesDays'
 import {
   useState,
   useMemo,
@@ -42,7 +48,6 @@ import {
   displayOrderLastUpdatedByLabel,
   displayOrderStallCountCompletedByLabel,
   effectiveOrderDateYmd,
-  orderMatchesListDateRange,
   orderHasStallCountCompleted,
   resolveOrderDataScopeId,
   type FranchiseManagementOrder,
@@ -1913,6 +1918,29 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
   const [storeLabelFilter, setStoreLabelFilter] = useState<string>('all');
   /** 建單星期篩選（空＝不篩選） */
   const [activeWeekdays, setActiveWeekdays] = useState<number[]>([]);
+  const [compact,layout]=useState(()=>localStorage.getItem('orderDensity')==='compact')
+  const [filterOpen,showFilters]=useState(false)
+  const [query,search]=useState('')
+  const [period,choose]=useState('不限日期')
+  const [summaryOpen,fold]=useState(()=>localStorage.getItem('orderSummary')!=='off')
+  const anchor=useRef<{button:HTMLButtonElement,top:number}|null>(null)
+  useLayoutEffect(()=>{
+    const mark=anchor.current
+    anchor.current=null
+    if(!mark?.button.isConnected)return
+    const host=mark.button.closest('.uio-touch-host')
+    if(!host)return
+    const box=host.getBoundingClientRect()
+    const rect=mark.button.getBoundingClientRect()
+    const target=Math.max(box.top+8,Math.min(mark.top,box.bottom-rect.height-(expandedOrderId?125:8)))
+    host.scrollTop+=rect.top-target
+    mark.button.focus({preventScroll:true})
+  },[expandedOrderId])
+  function flip(id:string,button:HTMLButtonElement,fromBottom=false){
+    const top=fromBottom?(button.closest('.uio-touch-host')?.getBoundingClientRect().top??0)+12:button.getBoundingClientRect().top
+    anchor.current={button,top}
+    toggleOrder(id)
+  }
   const [orderListPeriod, setOrderListPeriod] = useState<DashboardPeriodMode>({ kind: 'month' });
   const handleOrderListPeriodChange = useCallback((next: DashboardPeriodMode) => {
     startTransition(() => setOrderListPeriod(next));
@@ -2112,13 +2140,17 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
   }, [catalogItemsForOrderDetail, rawList, supplyRetailView]);
 
   const effectiveDateRange = useMemo(() => {
+    if(period==='不限日期')return {from:'0001-01-01',to:'9999-12-31'}
+    if(period==='明日')return {from:shift(localCalendarDay,1),to:shift(localCalendarDay,1)}
+    const k=['','今日','昨日','本週','上週','本月','上月'].indexOf(period)
+    if(k>0){const [from,end]=range(k,localCalendarDay);return {from,to:k===3?shift(from,6):k===5?new Date(Date.UTC(+from.slice(0,4),+from.slice(5,7),0)).toISOString().slice(0,10):end}}
     const { startYmd, endYmd } = resolveDashboardPeriodYmd(orderListPeriod, true);
     return { from: startYmd, to: endYmd };
-  }, [orderListPeriod, localCalendarDay]);
+  }, [period,orderListPeriod, localCalendarDay]);
 
   const dateScopedRawList = useMemo(
-    () => rawList.filter((order) => orderMatchesListDateRange(order, effectiveDateRange.from, effectiveDateRange.to)),
-    [rawList, effectiveDateRange],
+    () => rawList.filter((order) => period==='不限日期'||(effectiveOrderDateYmd(order)>=effectiveDateRange.from&&effectiveOrderDateYmd(order)<=effectiveDateRange.to)),
+    [period,rawList, effectiveDateRange],
   );
 
   const dateScopedRawById = useMemo(
@@ -2181,10 +2213,11 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
   /** 是否顯示店家篩選 UI：加盟主僅看自己一家，無意義；其他角色至少出現過 1 家以上才顯示 */
   const showStoreFilter = userRole !== 'franchisee' && storeOptions.length >= 2;
 
-  const filteredOrders = useMemo(() => {
+  const matching = useMemo(() => {
     const byWeekday = ordersData.filter((order) => {
       const o = dateScopedRawById.get(order.id);
       if (!o) return false;
+      if(query.trim()&&![order.id,order.franchisee,displayOrderCreatedByLabel(o),...o.lines.map(l=>l.name)].join(' ').toLowerCase().includes(query.trim().toLowerCase()))return false
       return orderMatchesActiveWeekdaysFromYmd(effectiveOrderDateYmd(o), activeWeekdays);
     });
     const byStoreType = byWeekday.filter((order) => {
@@ -2196,26 +2229,19 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
       if (storeLabelFilter === 'all') return true;
       return order.franchisee === storeLabelFilter;
     });
-    const byStatus = byStoreLabel.filter((order) => {
-      if (statusFilter === '已取消') return order.status === '已取消';
-      if (order.status === '已取消') return false;
-      return order.status === '待出貨' || order.status === '已完成';
-    });
-    const byStallCount = byStatus.filter((order) => {
-      const o = dateScopedRawById.get(order.id);
-      if (!o) return false;
-      if (statusFilter === '已盤點') return orderHasStallCountCompleted(o);
-      if (statusFilter === '已取消') return true;
-      return !orderHasStallCountCompleted(o);
-    });
-    return byStallCount;
-  }, [activeWeekdays, statusFilter, storeTypeFilter, storeLabelFilter, ordersData, dateScopedRawById]);
-
+    return byStoreLabel
+  },[activeWeekdays,query,storeTypeFilter,storeLabelFilter,ordersData,dateScopedRawById])
+  const stages=useMemo(()=>matching.map(o=>o.status==='已取消'?'已取消':orderHasStallCountCompleted(rawById.get(o.id)!)?'已盤點':'所有訂單'),[matching,rawById])
+  const filteredOrders=useMemo(()=>matching.filter((_,i)=>stages[i]===statusFilter),[matching,stages,statusFilter])
+  const todayOrders=rawList.filter(o=>effectiveOrderDateYmd(o)===localCalendarDay&&o.status!=='已取消')
+  const todayTotal=todayOrders.reduce((n,o)=>n+Number(o.totalAmount||0),0)
+  const price=(v?:number|null)=>v==null?'—':'$'+v.toLocaleString('zh-TW',{maximumFractionDigits:2})
+  const reset=()=>{choose('不限日期');search('');setActiveWeekdays([]);setStoreLabelFilter('all');setStoreTypeFilter('all')}
   const totalPages = Math.max(1, Math.ceil(filteredOrders.length / ORDERS_PAGE_SIZE));
 
   useEffect(() => {
     setPage(1);
-  }, [statusFilter, activeWeekdays, storeTypeFilter, storeLabelFilter, effectiveDateRange]);
+  }, [query,statusFilter, activeWeekdays, storeTypeFilter, storeLabelFilter, effectiveDateRange]);
 
   useEffect(() => {
     setPage((p) => Math.min(Math.max(1, p), totalPages));
@@ -2810,7 +2836,7 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
   return (
     <fieldset
       disabled={priceAdjustSaving}
-      className={cn('min-w-0 border-0 p-0 space-y-6 pb-24', orderEditDockActive && 'pb-32')}
+      className={cn('min-w-0 border-0 p-0 orderWorkspace space-y-3 pb-1', orderEditDockActive && 'pb-32')}
       onClickCapture={(e) => {
         if (priceAdjustSaveInFlightRef.current) {
           e.preventDefault();
@@ -2846,7 +2872,14 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
         className="rounded-2xl border border-zinc-800/90 bg-zinc-900/40 p-3 sm:p-4 space-y-3"
         aria-label="訂單篩選"
       >
-        <OrderStatusFilterTabs value={statusFilter} onChange={setStatusFilter} />
+        <div className="todayBox">
+          <button type="button" aria-expanded={summaryOpen} onClick={()=>{fold(!summaryOpen);localStorage.setItem('orderSummary',summaryOpen?'off':'on')}}>今日訂單 · {localCalendarDay.slice(5).replace('-','/')}<span>{todayOrders.length} 筆　{summaryOpen?'收合 －':'展開 ＋'}</span></button>
+          {summaryOpen&&<div>{[['待出貨',todayOrders.filter(isOpenStoreOrderForSummary).length],['待盤點',todayOrders.filter(o=>o.status==='已完成'&&!orderHasStallCountCompleted(o)).length],...(hideOrderBatchPriceFromEmployee?[]:[['叫貨總額',price(todayTotal)]])].map(([k,v])=><div key={k}><small>{k}</small><b>{v}</b></div>)}</div>}
+        </div>
+        <div className="orderTabs">{ORDER_FILTER_TAB_ORDER.map(t=><button type="button" key={t} aria-pressed={statusFilter===t} onClick={()=>setStatusFilter(t)}>{t==='所有訂單'?'未完成':t} <b>{stages.filter(v=>v===t).length}</b></button>)}</div>
+        <div className="lookup"><label><FindIcon size={16}/><input type="search" value={query} onChange={e=>search(e.target.value)} placeholder="店家、單號、商品、下單者"/></label><button type="button" aria-expanded={filterOpen} onClick={()=>showFilters(!filterOpen)}><OptionsIcon size={16}/>{filterOpen?'完成':'篩選'}</button></div>
+        <div className="scopeLine"><span>{period==='自訂'&&orderListPeriod.kind==='custom'?effectiveDateRange.from+' 至 '+effectiveDateRange.to:period} · {storeLabelFilter==='all'?'所有店家':storeLabelFilter}{activeWeekdays.length?' · 已選星期 '+activeWeekdays.length+' 天':''}</span><button type="button" onClick={reset}>重設</button></div>
+        {filterOpen&&<><div className="quickDates">{['不限日期','今日','昨日','明日','本週','上週','本月','上月','自訂'].map(k=><button type="button" key={k} aria-pressed={period===k} onClick={()=>choose(k)}>{k}</button>)}</div>
 
         <div
           className={cn(
@@ -2855,12 +2888,12 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
           )}
         >
           <div className="min-w-0 rounded-xl border border-amber-900/30 bg-zinc-950/60 p-3 space-y-3">
-            <DashboardMonthCustomRangePicker
+            {period==='自訂'&&<DashboardMonthCustomRangePicker
               includeFutureDates
               value={orderListPeriod}
               onChange={handleOrderListPeriodChange}
               ariaLabel="訂單日期區間"
-            />
+            />}
             <OrderWeekdayFilter
               value={activeWeekdays}
               onChange={setActiveWeekdays}
@@ -2942,18 +2975,22 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
             </>
           )}
         </div>
+        </>}
       </section>
 
+      {(query.trim()||period!=="不限日期"||activeWeekdays.length>0||storeLabelFilter!=="all"||statusFilter!=="所有訂單")&&<p className="text-xs text-zinc-400">篩選只套用至列表，未完成訂單總和與總成列印仍包含所有待出貨訂單。</p>}
       <OpenStoreOrderSummaryPanel
         summary={openStoreOrderSummary}
         printSlips={openStoreOrderPrintSlips}
       />
 
+      {userRole!=='franchisee'&&openStoreOrderPrintSlips.length>0&&<CheckGoods slips={openStoreOrderPrintSlips}/>}
+      <div className="listMode"><b>訂單列表 · {filteredOrders.length}</b><div>{['精簡','詳細'].map((label,i)=><button type="button" key={label} aria-pressed={compact===(i===0)} onClick={()=>{layout(!i);localStorage.setItem('orderDensity',i?'detail':'compact')}}>{label}</button>)}</div></div>
       <div className="space-y-4">
         {filteredOrders.length === 0 && (
           <div className="rounded-2xl border border-dashed border-zinc-700 bg-zinc-900/30 px-6 py-12 text-center text-sm text-zinc-500">
             {statusFilter === '已盤點'
-              ? '沒有符合條件的已盤點訂單，請調整日期、建單星期或店家條件。'
+              ? '沒有符合條件的已盤點訂單，請調整日期、訂單星期或店家條件。'
               : statusFilter === '已取消'
                 ? '沒有符合條件的已取消訂單。'
                 : '沒有符合條件的待出貨或已出貨（未盤點）訂單；若要查看已盤點訂單，請點「已盤點」。'}
@@ -3024,12 +3061,21 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
                 isExpanded ? 'overflow-visible' : 'overflow-hidden',
               )}
             >
+              {raw&&<button type="button" className={'orderTile '+(compact?'slim':'')} aria-expanded={isExpanded} aria-controls={isExpanded?"detail-"+order.id:undefined} onClick={e=>flip(order.id,e.currentTarget)}>
+                <span className="identity"><strong>{order.franchisee}</strong><em>{order.status==='已取消'?'已取消':stallLocked?'已盤點':order.status==='已完成'?'已出貨 · 待盤點':'待出貨'}</em><NextIcon size={18}/></span>
+                <span className="when">{formatSlashYmdWithWeekdayFromYmd(effectiveOrderDateYmd(raw))} · {raw.lines.filter(l=>l.qty>0).length} 項</span>
+                <span className="amounts">{!hideOrderBatchPriceFromEmployee&&<span>叫貨金額<b>{price(order.franchisee===HQ_STORE_LABEL?0:order.netPayableAmount)}</b></span>}{(!compact||hideOrderBatchPriceFromEmployee)&&<span>預估營業額<b>{price(order.estimatedAmount)}</b></span>}</span>
+                {!compact&&<span className="who"><span>下單　{displayOrderCreatedByLabel(raw)} · {formatSlashDateTimeWithWeekdayFromIso(raw.createdAt)}</span><span>盤點　{raw.stallCountCompletedAt?displayOrderStallCountCompletedByLabel(raw):'尚未盤點'}</span><span>異動　{formatSlashDateTimeWithWeekdayFromIso(raw.updatedAt||raw.createdAt)}</span></span>}
+              </button>}
+              {isExpanded&&<div className="inlineOrder" id={'detail-'+order.id}>
+              {userRole==='franchisee'&&order.status!=='已取消'&&!stallLocked&&expandedOrderDetail&&!isPickingThis&&<Receive id={order.id} lines={expandedOrderDetail.printLines}/>}
+              <details className="orderMeta"><summary>訂單資料與金額明細</summary>
               {/* Order Header / Summary：左側＋金額可點展開；刪除鈕僅超級管理員，浮在右上角 */}
               <div
                 className={cn(
-                  'relative min-w-0 w-full p-4 sm:p-6 cursor-pointer hover:bg-zinc-900/80 flex flex-col lg:flex-row lg:items-stretch gap-3 sm:gap-4'
+                  'relative min-w-0 w-full p-4 sm:p-6 flex flex-col lg:flex-row lg:items-stretch gap-3 sm:gap-4'
                 )}
-                onClick={() => toggleOrder(order.id)}
+                
               >
                 <div className="flex min-w-0 w-full items-center gap-4 sm:gap-5 lg:min-w-0 lg:flex-1 lg:basis-0 lg:self-center">
                   <div className="hidden sm:flex w-12 h-12 rounded-full bg-zinc-800 items-center justify-center border border-zinc-700 flex-shrink-0">
@@ -3134,21 +3180,10 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
                       </span>
                     </div>
                   </div>
-                  <button data-action="edit-order"
-                    type="button"
-                    className="self-end lg:self-auto p-2 text-zinc-500 rounded-lg hover:bg-zinc-800 hover:text-zinc-300 transition-colors shrink-0"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      toggleOrder(order.id);
-                    }}
-                  >
-                    <span className="sr-only">展開明細</span>
-                    {isExpanded ? <X size={20} /> : <span className="text-sm font-medium pr-2 text-amber-500">查看明細</span>}
-                  </button>
                 </div>
               </div>
 
-              {/* Order Details (Expanded) */}
+              </details>
               {isExpanded && (
                 <div className="border-t border-zinc-800 bg-zinc-950 p-4 sm:p-6">
                   <div className="min-w-0 w-full max-w-full">
@@ -3746,6 +3781,11 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
 
                 </div>
               )}
+              <button className="closeOrder" type="button" onClick={e=>{
+                const tile=(e.currentTarget as HTMLButtonElement).closest('[data-stage]')?.querySelector<HTMLButtonElement>('.orderTile')
+                if(tile)flip(order.id,tile,true)
+              }}>收合 {order.franchisee} 明細 <NextIcon size={18}/></button>
+              </div>}
             </div>
           );
         })}
