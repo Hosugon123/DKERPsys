@@ -126,8 +126,10 @@ export default function StallInventory({ userRole }: { userRole: UserRole }) {
   const [stallCountSubmitting, setStallCountSubmitting] = useState(false);
   /** 盤點落差可選同步至流水帳 */
   const [syncGapToLedger, setSyncGapToLedger] = useState(false);
-  const [allowRevenueEstimation, setAllowRevenueEstimation] = useState(false);
-  const [estimateSubmitConfirmed, setEstimateSubmitConfirmed] = useState(false);
+  const [approved,setApproved]=useState('')
+  const [preview,setPreview]=useState<{snapshot:DaySnapshot,key:string}|null>(null)
+  const estimateModal=useRef<HTMLDialogElement>(null)
+  useEffect(()=>{if(preview)estimateModal.current?.showModal()},[preview])
   /** 本場盤點鎖定之單一叫貨單：植入帶出、盤點完成押記皆針對此單。 */
   const [viewOrderId, setViewOrderId] = useState(() => restoredStall?.viewOrderId ?? '');
   const skipNextDayLoadRef = useRef(Boolean(restoredStall?.snap));
@@ -189,7 +191,7 @@ export default function StallInventory({ userRole }: { userRole: UserRole }) {
   }, [stallBasisYmd, stallScopeId, viewOrderId]);
 
   useEffect(() => {
-    setAllowRevenueEstimation(false);
+    setApproved('');setPreview(null);
   }, [viewOrderId, stallBasisYmd, stallScopeId]);
 
   const stallDirty = useMemo(
@@ -318,15 +320,12 @@ export default function StallInventory({ userRole }: { userRole: UserRole }) {
 
   const [manual,setManual]=useState(false)
   const estimatedRows = rows.filter(row => row.line.remainSource === 'estimated');
-  const estimateSignature = JSON.stringify(estimatedRows.map(row => [row.item.id, row.line.out, row.line.remain]));
-  useEffect(() => {
-    setEstimateSubmitConfirmed(false);
-  }, [estimateSignature, snap.actualRevenue, viewOrderId, stallBasisYmd]);
-
-  const prepareCurrentSnapshot = () => prepareStallCountSnapshot(
-    snap, stallDisplayItems.map(item => item.id), id => getSupplyItem(id, supplyRetailView), allowRevenueEstimation,
-  );
-
+  const signature=(day:DaySnapshot)=>JSON.stringify([viewOrderId,stallBasisYmd,stallScopeId,day.actualRevenue,day.lines])
+  const allowRevenueEstimation=estimatedRows.length>0&&approved===signature(snap)
+  const prepareCurrentSnapshot = (estimate=allowRevenueEstimation) => {
+    if(!estimate&&estimatedRows.length)return {ok:false as const,error:'估算尚未確認或資料有變動，請重新預覽或撤銷估算。'}
+    return prepareStallCountSnapshot(snap,stallDisplayItems.map(item=>item.id),id=>getSupplyItem(id,supplyRetailView),estimate)
+  }
   /** 通過欄位檢查後才開啟「確認盤點完成」彈窗 */
   const requestInventoryComplete = () => {
     if (!viewOrderId) {
@@ -359,7 +358,7 @@ export default function StallInventory({ userRole }: { userRole: UserRole }) {
       return;
     }
     setSnap(prepared.snapshot);
-    setEstimateSubmitConfirmed(false);
+
     setStallCountConfirmOpen(true);
   };
 
@@ -375,7 +374,7 @@ export default function StallInventory({ userRole }: { userRole: UserRole }) {
       return;
     }
     const hasEstimates = stallDisplayItems.some(item => prepared.snapshot.lines[item.id]?.remainSource === 'estimated');
-    if (hasEstimates && !estimateSubmitConfirmed) {
+    if (hasEstimates && !allowRevenueEstimation) {
       setRecomputeMsg('請先核對估算品項，並確認以估算數量送出。');
       return;
     }
@@ -428,7 +427,7 @@ export default function StallInventory({ userRole }: { userRole: UserRole }) {
           completedAt,
           recordSnap: recordSnapAligned,
           stallDaySnap: dayToSave,
-          allowRevenueEstimation: allowRevenueEstimation && estimateSubmitConfirmed,
+          allowRevenueEstimation: allowRevenueEstimation && hasEstimates,
           scopeId: stallScopeId,
         }).catch((error: unknown) => {
           if (error instanceof RemoteWritePendingError && error.localResult &&
@@ -444,7 +443,7 @@ export default function StallInventory({ userRole }: { userRole: UserRole }) {
             res.reason === 'manual_count_estimation_conflict'
               ? MANUAL_COUNT_ESTIMATION_ERROR
               : res.reason === 'estimate_not_authorized'
-              ? '未勾選估算模式，不可送出估算數量。請改填實盤數量後重試。'
+              ? '估算尚未確認，不可送出估算數量。請改填實盤數量後重試。'
               : res.reason === 'order_not_found'
               ? '找不到訂單，可能已被刪除或同步覆蓋。請重新選擇訂單後再試。'
               : res.reason === 'persist_mismatch'
@@ -468,7 +467,7 @@ export default function StallInventory({ userRole }: { userRole: UserRole }) {
         }
         if (getWorkDraftOwnerKey() !== submitOwner) return;
         setSyncGapToLedger(false);
-        setAllowRevenueEstimation(false);
+        setApproved('');setPreview(null);
         setStallListTick((n) => n + 1);
         stallBaselineRef.current = stallDaySnapshotFingerprint(dayToSave);
         if (!pendingSync) {
@@ -507,35 +506,24 @@ export default function StallInventory({ userRole }: { userRole: UserRole }) {
       setTimeout(() => setRecomputeMsg(null), 5000);
   };
 
-  const applyEstimatedRemainFromRevenue = () => {
-    if (!allowRevenueEstimation) return;
-    if (hasManualStallCount(snap.lines)) {
-      window.alert(MANUAL_COUNT_ESTIMATION_ERROR);
-      return;
-    }
-    const actualRevenue = parseMoneyInputForLedgerGap(snap.actualRevenue);
-    if (actualRevenue === null || actualRevenue < 0) {
-      setRecomputeMsg('請先輸入本日實收金額，再用實收估算剩餘。');
-      setTimeout(() => setRecomputeMsg(null), 5000);
-      return;
-    }
-    if (dayKpi.estTotal <= 0) {
-      setRecomputeMsg('目前沒有可估算的帶出貨量，請先植入訂單或填寫帶出貨量。');
-      setTimeout(() => setRecomputeMsg(null), 5000);
-      return;
-    }
-    const prepared = prepareCurrentSnapshot();
-    if (prepared.ok === false) {
-      setRecomputeMsg(prepared.error);
-      window.alert(prepared.error);
-      return;
-    }
-    setSnap(prepared.snapshot);
-    setRecomputeMsg('本單已使用營業額估算，並非實盤結果。若要改為實際盤點，請先取消估算勾選，再填寫各品項剩餘量。');
-    setTimeout(() => setRecomputeMsg(null), 7000);
-  };
-
-
+  const manualCount=hasManualStallCount(snap.lines)
+  const revenue=parseMoneyInputForLedgerGap(snap.actualRevenue)
+  const blockEstimate=manualCount?'已手動盤點，包含售完項目，不能混用估算。':
+    !viewOrder||dayKpi.estTotal<=0?'請先帶入訂單貨量。':
+    !snap.actualRevenue?.trim()||revenue===null||!Number.isFinite(revenue)||revenue<0?'請先輸入有效的實收現金。':
+    revenue>dayKpi.estTotal?'實收超過預估帶出金額，請先核對。':''
+  function previewEstimate(){
+    if(blockEstimate)return
+    const p=prepareCurrentSnapshot(true)
+    if(p.ok===false){window.alert(p.error);return}
+    setPreview({snapshot:p.snapshot,key:signature(snap)})
+  }
+  function applyEstimate(){
+    if(!preview||blockEstimate||preview.key!==signature(snap)){setPreview(null);return}
+    setApproved(signature(preview.snapshot))
+    setSnap(preview.snapshot)
+    setPreview(null)
+  }
   const [thumb,openThumb]=useState(false)
   const carried=rows.filter(r=>r.c.out>0)
   const done=carried.filter(r=>!r.c.remainUnfilled).length
@@ -812,31 +800,20 @@ export default function StallInventory({ userRole }: { userRole: UserRole }) {
                     : `${ledgerGap < 0 ? '−' : '+'}$${money(Math.abs(ledgerGap))}`}
               </span>
             </div>
-            <details className="homeExtra"><summary>用實收估算剩餘</summary>
-            <label className="flex items-center gap-2 text-sm text-amber-100">
-              <input
-                type="checkbox"
-                checked={allowRevenueEstimation}
-                onChange={(e) => {
-                  if (e.target.checked && hasManualStallCount(snap.lines)) {
-                    window.alert(MANUAL_COUNT_ESTIMATION_ERROR);
-                    return;
-                  }
-                  setAllowRevenueEstimation(e.target.checked);
-                  if (!e.target.checked) setSnap(clearEstimatedStallRemains);
-                }}
-              />
-              以實收估算未盤點品項
-            </label>
-            <button
-              type="button"
-              onClick={applyEstimatedRemainFromRevenue}
-              disabled={!allowRevenueEstimation}
-              className="inline-flex min-h-11 w-full shrink-0 items-center justify-center gap-2 rounded-lg border border-amber-700/60 bg-amber-950/35 px-3 text-sm font-semibold text-amber-100 hover:bg-amber-900/45 disabled:opacity-40 lg:w-auto"
-            >
-              <Calculator size={16} className="text-amber-400" />
-              用實收估算剩餘
-            </button></details>
+            <div className="estTools">
+              {estimatedRows.length>0&&<div className="estMsg"><strong>{allowRevenueEstimation?'已套用估算 · 尚未送出':'估算需重新確認'}</strong>
+               <button type="button" onClick={()=>{setApproved('');setSnap(clearEstimatedStallRemains)}}>撤銷估算</button></div>}
+              {!allowRevenueEstimation&&<button type="button" className="estStart" disabled={!!blockEstimate} onClick={previewEstimate}><Calculator size={18}/>用實收估算剩餘</button>}
+              {blockEstimate&&<small>{blockEstimate}</small>}
+            </div>
+            {preview&&<dialog ref={estimateModal} className="estSheet" aria-label="估算預覽" onCancel={()=>setPreview(null)}>
+             <h3>預覽估算剩餘</h3>
+             <p>實收 <strong>${money(revenue??0)}</strong> · 帶出 {carried.length} 項</p>
+             <small>以下是推算數量，會影響下次帶貨。取消不會更動盤點。</small>
+             <div className="estItems">{carried.map(({item})=><div key={item.id}><span>{item.name}</span><b>約 {preview.snapshot.lines[item.id]?.remain} {item.pieceUnit}</b></div>)}</div>
+             <div className="estActions"><button type="button" autoFocus onClick={()=>setPreview(null)}>取消</button>
+             <button type="button" disabled={!!blockEstimate||preview.key!==signature(snap)} onClick={applyEstimate}>確認套用估算</button></div>
+            </dialog>}
           </div>
 
           <details className="homeExtra" open={!!ledgerGap||undefined}><summary>認列金額與落差原因</summary>
@@ -913,12 +890,7 @@ export default function StallInventory({ userRole }: { userRole: UserRole }) {
               <div className="mt-4 border-t border-amber-500/40 pt-3 text-sm text-amber-200">
                 <p className="font-semibold">估算品項：{estimatedRows.length} 項</p>
                 <p className="mt-1 max-h-28 overflow-y-auto break-words">{estimatedRows.map(row => row.item.name).join('、')}</p>
-                <label className="mt-3 flex items-start gap-2">
-                  <input type="checkbox" checked={estimateSubmitConfirmed}
-                    onChange={event => setEstimateSubmitConfirmed(event.target.checked)}
-                    className="mt-0.5 shrink-0 accent-amber-500" />
-                  確認這些品項以估算數量寫入銷售紀錄
-                </label>
+                <p>送出後將以估算數量寫入銷售紀錄。</p>
               </div>
             )}
             <div className="mt-5 flex flex-col-reverse sm:flex-row gap-2 sm:justify-end">
@@ -933,7 +905,7 @@ export default function StallInventory({ userRole }: { userRole: UserRole }) {
               <button data-action="confirm-count"
                 type="button"
                 onClick={commitInventoryComplete}
-                disabled={stallCountSubmitting || (estimatedRows.length > 0 && !estimateSubmitConfirmed)}
+                disabled={stallCountSubmitting || (estimatedRows.length > 0 && !allowRevenueEstimation)}
                 className="w-full sm:w-auto min-h-[44px] px-4 rounded-xl bg-amber-500 text-zinc-950 text-sm font-bold hover:bg-amber-400 disabled:opacity-60"
               >
                 {stallCountSubmitting ? '送出中…' : estimatedRows.length > 0 ? '確定以估算送出' : '確定送出'}

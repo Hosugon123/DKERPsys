@@ -7,6 +7,7 @@ import {readSession} from './lib/authSession'
 Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true,ResizeObserver:class{observe(){}unobserve(){}disconnect(){}}})
 window.matchMedia=(()=>({matches:false,addEventListener(){},removeEventListener(){}})) as any
 window.confirm=()=>true
+HTMLDialogElement.prototype.showModal=function(){this.open=true}
 HTMLElement.prototype.scrollIntoView=()=>{}
 const tick=async(ms:number)=>act(async()=>{await new Promise(r=>setTimeout(r,ms))})
 for(const role of ['worker','shop','admin'])it(role,async()=>{
@@ -20,6 +21,22 @@ for(const role of ['worker','shop','admin'])it(role,async()=>{
  const q=(s:string)=>document.querySelector(s) as HTMLElement
  const click=async(s:string)=>act(async()=>q(s).click())
  expect(q('.thumb')).toBeTruthy()
+ await click('.thumbHead button')
+ const cash=q('#stallRevenue') as HTMLInputElement
+ const input=async(n:string)=>act(async()=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(cash,n);cash.dispatchEvent(new Event('input',{bubbles:true}))})
+ await input('1000')
+ await click('.estStart')
+ expect(q('.estItems')).toBeTruthy()
+ await click('.estActions button')
+ expect(q('.estMsg')).toBeNull()
+ await click('.estStart')
+ await click('.estActions button+button')
+ expect(q('.estMsg').textContent).toContain('已套用')
+ await input('1100')
+ expect(q('.estMsg').textContent).toContain('重新確認')
+ await click('.estMsg button')
+ expect(q('.estMsg')).toBeNull()
+ await click('.thumbLaunch')
  await click('.thumbLine button')
  for(let j=0;j<5;j++)await click('.thumbKeys button:nth-child(11)')
  expect(q('.thumbPad [role="alert"]')).toBeTruthy()
@@ -59,6 +76,7 @@ for(const role of ['worker','shop','admin'])it(role,async()=>{
  expect(q('.thumb')).toBeNull()
  expect(q('.expected strong').textContent).toContain('$')
  expect(q('#stallRevenue')).toBeTruthy()
+ expect((q('.estStart') as HTMLButtonElement).disabled).toBe(true)
  await click('.manualEntry')
  expect(q('.manual').textContent).not.toMatch(/銷額|餘貨率|剩餘率/)
  await click('.manualRow button')
