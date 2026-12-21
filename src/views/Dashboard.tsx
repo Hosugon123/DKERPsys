@@ -1,3 +1,7 @@
+import {getSalesRecordForStatistics} from '../lib/salesRecordStorage'
+import {resolveOrderStallStorageScopeId} from '../lib/scopedStallDateKey'
+import Sales from '../Sales'
+import {buildSalesDays,type Part} from '../salesDays'
 import {
   useCallback,
   useEffect,
@@ -1070,6 +1074,7 @@ export default function Dashboard({
   const [showAllFranchise, setShowAllFranchise] = useState(false);
   const [showAllSelf, setShowAllSelf] = useState(false);
   const [showAllExpenseSelf, setShowAllExpenseSelf] = useState(false);
+  const [classic,setClassic]=useState(false);
   const [stallSalesBoardOpen, setStallSalesBoardOpen] = useState(false);
   const [productChartsOpen, setProductChartsOpen] = useState(false);
   const [expenseStructureOpen, setExpenseStructureOpen] = useState(false);
@@ -1095,7 +1100,7 @@ export default function Dashboard({
   /** 銷售數據表列點選之聚焦日（null 時取區間內最近一筆同名星期） */
   const [stallBoardFocusYmd, setStallBoardFocusYmd] = useState<string | null>(null);
   const dashboardOrderDateRanges = useMemo(() => {
-    if (stallSalesBoardOpen && stallSalesBoardRange.kind === 'none') return undefined;
+    if (stallSalesBoardOpen && (stallSalesBoardRange.kind === 'none'||(!classic&&realIsAdmin&&!viewAsFranchisee))) return undefined;
     const ranges: DashboardOrderDateRange[] = [
       dashboardOrderDateRangeFromPeriod(summaryPeriod),
       dashboardOrderDateRangeFromPeriod(adminFinancePeriod),
@@ -1116,7 +1121,7 @@ export default function Dashboard({
     nonAdminStallGapRange,
     productChartsOpen,
     productChartsPeriod,
-    stallSalesBoardOpen,
+    stallSalesBoardOpen,classic,realIsAdmin,viewAsFranchisee,
     stallSalesBoardRange,
     summaryPeriod,
   ]);
@@ -1539,7 +1544,7 @@ export default function Dashboard({
   }, [
     franchiseStallSalesBoardOwnerUserId,
     sameWeekdayProductSoldStats.rows.length,
-    stallSalesBoardOpen,
+    stallSalesBoardOpen,classic,realIsAdmin,viewAsFranchisee,
     stallSalesBoardPage,
     stallSalesBoardRange,
     stallSalesBoardTotalPages,
@@ -1562,6 +1567,30 @@ export default function Dashboard({
     return () => window.removeEventListener(REVENUE_BASELINE_UPDATED_EVENT, onUpdate);
   }, []);
 
+  const salesData=useMemo(()=>{
+    if (!stallSalesBoardOpen || classic || !realIsAdmin || viewAsFranchisee) return null;
+    const snapshots=new Map<string,Part[]>();
+    const seen=new Set<string>();
+    for(const o of effectiveOrders){
+      if(!orderCountsTowardStallEconomics(o)||(!bossAllStoreSalesBoard&&!orderIsHeadquartersDirectScoped(o)))continue;
+      const ymd=stallSalesBoardRowYmd(o);
+      if(!ymd||!stallSalesEconomicsByYmd.has(ymd))continue;
+      const key=(resolveOrderStallStorageScopeId(o)??HQ_SCOPE_ID)+'/'+o.stallCountBasisYmd;
+      if(!o.stallCountSnapshot&&seen.has(key))continue;
+      const snap=o.stallCountSnapshot ?? (o.stallCountBasisYmd ? getSalesRecordForStatistics(o.stallCountBasisYmd,resolveOrderStallStorageScopeId(o)) : null);
+      if(!snap)continue;
+      if(!o.stallCountSnapshot)seen.add(key);
+      const parts=snapshots.get(ymd)??[];
+      parts.push({snap,...retailViewForStallOrder(o)});
+      snapshots.set(ymd,parts);
+    }
+    if(!bossAllStoreSalesBoard)for(const ymd of stallSalesEconomicsByYmd.keys()){
+      if(snapshots.has(ymd))continue;
+      const snap=getSalesRecordForStatistics(ymd,HQ_SCOPE_ID);
+      if(snap)snapshots.set(ymd,[{snap,retailView:HQ_STALL_VIEW}]);
+    }
+    return buildSalesDays(stallSalesEconomicsByYmd,snapshots)
+  },[stallSalesBoardOpen,classic,realIsAdmin,viewAsFranchisee,effectiveOrders,bossAllStoreSalesBoard,stallSalesEconomicsByYmd,getSalesRecordCached]);
   const focusDayWeekdayIdx = useMemo(
     () => (calendarWeekFocusYmd ? mondayFirstWeekdayIndexFromYmd(calendarWeekFocusYmd) : null),
     [calendarWeekFocusYmd],
@@ -2229,7 +2258,8 @@ export default function Dashboard({
               aria-hidden
             />
           </summary>
-          {stallSalesBoardOpen ? (
+          {stallSalesBoardOpen && realIsAdmin && !viewAsFranchisee && <div id="sales" className="sales-switch"><span>銷售查詢</span><button onClick={()=>setClassic(v=>!v)}>{classic?'新版查詢':'原版查詢'} ⇄</button></div>}
+          {salesData ? <Sales {...salesData} store={bossAllStoreSalesBoard?1:0} setStore={v=>setBossStallSalesScope(v?'all':'direct')} goal={Array.from({length:7},(_,j)=>getRevenueBaselineTarget(stallRevenueBaselineScopeId,(j+6)%7)??0)} settings={<StallRevenueBaselinePanel scopeId={stallRevenueBaselineScopeId}/>}/> : stallSalesBoardOpen ? (
           <div className="px-4 sm:px-5 pb-4 sm:pb-5 pt-4 border-t border-zinc-800/80 space-y-4">
             {!bossAllStoreSalesBoard ? <StallRevenueBaselinePanel scopeId={stallRevenueBaselineScopeId} /> : null}
             <div className="rounded-xl border border-zinc-600/80 bg-zinc-900/70 p-3 sm:p-4 space-y-3 ring-1 ring-amber-600/10">
