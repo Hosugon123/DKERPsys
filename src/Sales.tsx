@@ -1,13 +1,13 @@
 import React,{useState as state} from 'react'
 import {AreaChart,Area,ResponsiveContainer,Tooltip,XAxis,YAxis,CartesianGrid} from 'recharts'
 import {SlidersHorizontal,Bookmark,Settings2,Download,ChevronRight,Sun,Moon} from 'lucide-react'
-import {buildSalesDays,roll,markets,week,today,shift,range,presets,Row} from './salesDays'
+import {buildSalesDays,roll,markets as hqMarkets,week,today,shift,range,presets,Row} from './salesDays'
 import './sales.css'
 const f=(n:number)=>Number.isFinite(n)?n.toLocaleString('en-US',{maximumFractionDigits:2}):'—',cash=(n:number)=>!Number.isFinite(n)?'—':(n<0?'−$':'$')+f(Math.abs(n)),pct=(n:number)=>!Number.isFinite(n)?'—':n.toFixed(1)+'%',delta=(a:number,b:number)=>b&&Number.isFinite(a)?(a>b?'+':'')+pct((a-b)/b*100):'—'
-const tabs=['總覽','日報','商品','夜市','比較'],periods=['每日','每週','每月'],metrics=['實際營收','應有營業額','收款落差','售出量','剩餘量','剩餘率','商品銷額','估算毛利','毛利率','銷量成長'],fields=['actual','expected','gap','sold','left','rate','rev','profit','margin','growth'] as const
+const hqTabs=['總覽','日報','商品','夜市','比較'],periods=['每日','每週','每月'],metrics=['實際營收','應有營業額','收款落差','售出量','剩餘量','剩餘率','商品銷額','估算毛利','毛利率','銷量成長'],fields=['actual','expected','gap','sold','left','rate','rev','profit','margin','growth'] as const
 const fmt=(n:number,i:number)=>[5,8,9].includes(i)?pct(n):[3,4].includes(i)?f(n):cash(n)
-const ids=[1,2,3,4,5,6,0],names=ids.map(j=>markets[j]),stores=['直營店','所有店舖加總']
-const compare=['前一等長區間','本月與上月','本週與上週','最近兩次同場','不同夜市','自訂兩段期間','去年同期']
+const ids=[1,2,3,4,5,6,0],hqStores=['直營店','所有店舖加總']
+const hqCompare=['前一等長區間','本月與上月','本週與上週','最近兩次同場','不同夜市','自訂兩段期間','去年同期']
 function pick(options:string[],v:number,fn:(v:number)=>void,label:string,values=options.map((_,i)=>i)){return <select aria-label={label} value={v} onChange={e=>fn(+e.target.value)}>{options.map((s,i)=><option key={i} value={values[i]}>{s}</option>)}</select>}
 function seg(options:string[],v:number,fn:(v:number)=>void){return <div className="seg">{options.map((s,i)=><button key={s} aria-pressed={i===v} onClick={()=>fn(i)}>{s}</button>)}</div>}
 function dates(a:string[],set:(a:string[])=>void){return <div className="pair">{a.map((d,i)=><input aria-label={i?'結束日期':'起始日期'} key={i} type="date" value={d} onChange={e=>set(a.map((v,j)=>i===j?e.target.value:v))}/>)}</div>}
@@ -21,13 +21,18 @@ function download(data:any[][]){
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['<?xml version="1.0" encoding="UTF-8"?><?mso-application progid="Excel.Sheet"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><Worksheet ss:Name="試算"><Table>'+str+'</Table></Worksheet></Workbook>'],{type:'application/vnd.ms-excel'}));a.download='達客銷售報表.xml';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)
 }
 const initial={k:0,a:range(0),store:0,m:-1,w:-1}
-type Props=ReturnType<typeof buildSalesDays>&{store:number,setStore:(v:number)=>void,goal:number[],settings:React.ReactNode}
-export default function Sales({goods,all,store,setStore,goal,settings}:Props){
+type Props=ReturnType<typeof buildSalesDays>&{key?:string,owner?:string|null,store:number,setStore:(v:number)=>void,goal:number[],settings:React.ReactNode}
+export default function Sales({goods,all,store,setStore,goal,settings,owner}:Props){
+ const markets=owner?Array.from(week,d=>'週'+d):hqMarkets
+ const names=ids.map(j=>markets[j]),stores=owner?['本店']:hqStores
+ const tabs=owner?hqTabs.map(t=>t==='夜市'?'星期':t):hqTabs
+ const compare=owner?hqCompare.map(t=>t.replace('同場','同星期').replace('夜市','星期')):hqCompare
+ const favoritesKey=owner?'dkSalesFavoritesV1:'+owner:'dkSalesFavoritesV1'
  const [query,Q]=state(initial),q={...query,store},[tab,T]=state(0),[panel,P]=state(''),[selected,F]=state(-1),focus=goods[selected]?selected:-1,[period,H]=state(0),[table,V]=state(0),[metric,M]=state(0),[sort,S]=state(6),[mode,C]=state(0),[ma,A]=state(6),[mb,B]=state(1),[ra,R]=state(range(5)),[rb,U]=state(range(6)),[name,N]=state(''),[rev,Z]=state(false)
  const [expanded,expand]=state<Set<string>>(()=>new Set())
- const [saved,D]=state<typeof initial[]>(()=>{try{const a=JSON.parse(localStorage.getItem('dkSalesFavoritesV1')||'[]');return Array.isArray(a)?a:[]}catch{return []}})
+ const [saved,D]=state<typeof initial[]>(()=>{try{const a=JSON.parse(localStorage.getItem(favoritesKey)||'[]');return Array.isArray(a)?a:[]}catch{return []}})
  const update=(o:Partial<typeof q>)=>Q({...q,...o}),go=(t:number,i=-1)=>{T(t);F(i);M(t===2?3:0);P('');V(0);document.getElementById('sales')?.scrollIntoView?.({block:'start'})}
- const preset=(k:number)=>update({k,a:range(k)||q.a}),scope=(z:typeof q)=>[stores[z.store],z.m<0?'所有場地':markets[z.m],z.w<0?'':'週'+week[z.w],presets[z.k]].filter(Boolean).join(' · ')
+ const preset=(k:number)=>update({k,a:range(k)||q.a}),scope=(z:typeof q)=>[stores[z.store],owner?(z.w<0?'所有星期':''):z.m<0?'所有場地':markets[z.m],z.w<0?'':'週'+week[z.w],presets[z.k]].filter(Boolean).join(' · ')
  const rows=(a:string[],m=q.m,w=q.w)=>all.filter(x=>(m<0||m===x.w)&&(w<0||w===x.w)&&x.date>=a[0]&&x.date<=a[1])
  const a=q.k===9?[all[0]?.date||today,today]:q.a,invalid=!a[0]||!a[1]||a[0]>a[1],list=rows(a),days=group(list,0),r=roll(list),target=days.reduce((s,x)=>s+goal[x.r[0].w],0)
  const prev=invalid?[]:rows([shift(a[0],-1-(Date.parse(a[1])-Date.parse(a[0]))/86400000),shift(a[0],-1)])
@@ -45,7 +50,7 @@ export default function Sales({goods,all,store,setStore,goal,settings}:Props){
  <small>{period===1?'週一為起始日，首末週依篩選區間。':'只列有紀錄的營業日。'}{!table?' 點圖看數值。':''}</small></article>
  }
  function tiles(pairs:any[][]){return <div className="tiles">{pairs.map(([k,v])=><div key={k}><small>{k}</small><b>{v}</b></div>)}</div>}
- function marketsList(){return <article><h2>{focus<0?'夜市 · 場均營收':'各場平均銷量'}</h2>{marketRows.map(x=><button className="line" key={x.j} onClick={()=>{update({m:x.j});go(focus<0?1:2,focus)}}><header>{markets[x.j]} · {x.days} 場<b>{focus<0?cash(x.avg):x.daily.toFixed(1)+''}</b></header><progress max={Math.max(1,(focus<0?marketRows[0].avg:marketRows[0].daily)||0)} value={(focus<0?x.avg:x.daily)||0}/><small>{focus<0?'實收 '+cash(x.actual)+'　落差 '+cash(x.gap):'共售 '+f(x.sold)+'　銷額 '+cash(x.rev)}　剩餘 {pct(x.rate)}</small></button>)}</article>}
+ function marketsList(){return <article><h2>{focus<0?(owner?'各星期平均營收':'夜市 · 場均營收'):'各場平均銷量'}</h2>{marketRows.map(x=><button className="line" key={x.j} onClick={()=>{update(owner?{w:x.j}:{m:x.j});go(focus<0?1:2,focus)}}><header>{markets[x.j]} · {x.days} 場<b>{focus<0?cash(x.avg):x.daily.toFixed(1)+''}</b></header><progress max={Math.max(1,(focus<0?marketRows[0].avg:marketRows[0].daily)||0)} value={(focus<0?x.avg:x.daily)||0}/><small>{focus<0?'實收 '+cash(x.actual)+'　落差 '+cash(x.gap):'共售 '+f(x.sold)+'　銷額 '+cash(x.rev)}　剩餘 {pct(x.rate)}</small></button>)}</article>}
  function ranking(short=false){return <article><header><h2>{short?'商品前五名':'商品排行'}</h2>{short?<button onClick={()=>go(2)}>全部商品 →</button>:<>{pick([6,3,7,8,5,9].map(i=>metrics[i]),sort,S,'排序',[6,3,7,8,5,9])}<button onClick={()=>Z(!rev)}>{rev?'低 → 高':'高 → 低'}</button></>}</header>
  {!short&&<><input type="search" value={name} placeholder="搜尋商品名稱" onChange={e=>N(e.target.value)}/><p>成長率與前一等長區間比，點商品查多月走勢。</p></>}
  {(short?products.slice().sort((a,b)=>b.rev-a.rev).slice(0,5):ranked).map((x,i)=>{let v=x[fields[short?6:sort]];return <button className="line" key={x.i} onClick={()=>go(2,x.i)}><header><span><em>{i+1}</em>{x.name}</span><b>{isFinite(v)?fmt(v,short?6:sort):'—'} ›</b></header><progress max={Math.max(1,...products.map(z=>z.rev))} value={x.rev}/><small>{f(x.sold)}　銷額 {cash(x.rev)} · 占 {pct(x.share)}　剩 {f(x.left)}</small></button>})}{!short&&!ranked.length&&<p>沒有符合的商品</p>}</article>}
@@ -63,7 +68,7 @@ export default function Sales({goods,all,store,setStore,goal,settings}:Props){
  function exportSheet(){
  let data:any[][]=[[scope(q),...a,'營業紀錄']]
  if(tab===4)data.push([compare[mode],item?.name||'全品項'],['A',label(l),[3,4].includes(mode)?markets[ma]:scope(q)],['B',label(b),mode===4?markets[mb]:mode===3?markets[ma]:scope(q)],['指標','A','B','變化'],...cmp)
- else {data.push(['日期','場地','實收','應有','落差','帶出','售出','剩餘','剩餘率'],...days.map(x=>{const y=roll(x.r);return [x.date,markets[x.r[0].w],y.actual,y.expected,y.gap,y.out,y.sold,y.left,pct(y.rate)]}),['日期','店別','商品','帶出','售出','剩餘','剩餘率','盤點','銷額','估算毛利'])
+ else {data.push(['日期',owner?'星期':'場地','實收','應有','落差','帶出','售出','剩餘','剩餘率'],...days.map(x=>{const y=roll(x.r);return [x.date,markets[x.r[0].w],y.actual,y.expected,y.gap,y.out,y.sold,y.left,pct(y.rate)]}),['日期','店別','商品','帶出','售出','剩餘','剩餘率','盤點','銷額','估算毛利'])
  for(const x of list)x.lines.forEach((v,i)=>{if(focus<0||focus===i)data.push([x.date,stores[store],goods[i].name,v.out,v.sold,v.left,v.out?pct(100*v.left/v.out):'—',v.missing?'不完整':v.estimated?'估算':v.out?'實盤':'—',v.rev,v.profit])})}
  download(data)
  }
@@ -73,14 +78,14 @@ export default function Sales({goods,all,store,setStore,goal,settings}:Props){
  <button className="query" onClick={()=>toggle('篩選')}><SlidersHorizontal size={17}/>{scope(q)}<ChevronRight size={16}/></button>
  <small>{a.join(' — ')}　{days.length} 個營業日</small>{r.counted<r.days&&<p>已登錄實收 {r.counted} 天，實收與落差僅統計已登錄日。</p>}
  {panel&&<article className="controls"><header><h2>{panel}</h2><button onClick={()=>P('')}>完成 ✓</button></header>
- {panel==='篩選'&&<>{pick(stores,q.store,setStore,'店舖')}<div className="chips">{presets.map((v,i)=><button aria-pressed={q.k===i} key={v} onClick={()=>preset(i)}>{v}</button>)}</div>
- {q.k===10&&dates(a,a=>update({a}))}<div className="pair">{pick(['所有夜市',...names],q.m,m=>update({m}),'夜市',[-1,...ids])}{pick(['所有星期',...'一二三四五六日'.split('').map(x=>'週'+x)],q.w,w=>update({w}),'星期',[-1,1,2,3,4,5,6,0])}</div><button onClick={()=>{setStore(0);Q(initial)}}>重設條件</button></>}
+ {panel==='篩選'&&<>{!owner&&pick(stores,q.store,setStore,'店舖')}<div className="chips">{presets.map((v,i)=><button aria-pressed={q.k===i} key={v} onClick={()=>preset(i)}>{v}</button>)}</div>
+ {q.k===10&&dates(a,a=>update({a}))}<div className="pair">{!owner&&pick(['所有夜市',...names],q.m,m=>update({m}),'夜市',[-1,...ids])}{pick(['所有星期',...'一二三四五六日'.split('').map(x=>'週'+x)],q.w,w=>update({w}),'星期',[-1,1,2,3,4,5,6,0])}</div><button onClick={()=>{setStore(0);Q(initial)}}>重設條件</button></>}
  {panel==='目標'&&settings}
  {panel==='收藏'&&<><button onClick={()=>save([q,...saved.filter(x=>JSON.stringify(x)!==JSON.stringify(q))])}>＋ 收藏目前條件</button>{saved.map((x,i)=><header key={i}><button onClick={()=>{setStore(x.store);Q({...x,a:range(x.k)||x.a});P('')}}>{scope(x)} {x.k===10&&x.a.join('～')}</button><button onClick={()=>save(saved.filter(y=>y!==x))}>移除</button></header>)}</>}
  {panel==='匯出'&&<><p>Excel 會匯出篩選明細或比較表，PDF 會列印目前分頁。</p><button onClick={exportSheet}>Excel 試算表 (.xml)</button> <button onClick={()=>{P('');setTimeout(()=>window.print(),300)}}>列印 / 存成 PDF</button></>}</article>}
- {tab===0&&<div className="hero"><header>實際營收 <small>截至 {today.slice(5)} · 依店舖與場地</small></header><div>{[1,3,5].map(k=>{let z=roll(rows(range(k)));return <button key={k} onClick={()=>preset(k)}>{presets[k]}<b>{z.days?cash(z.actual):'未建檔'}</b></button>})}</div></div>}
+ {tab===0&&<div className="hero"><header>實際營收 <small>截至 {today.slice(5)} · 依目前篩選</small></header><div>{[1,3,5].map(k=>{let z=roll(rows(range(k)));return <button key={k} onClick={()=>preset(k)}>{presets[k]}<b>{z.days?cash(z.actual):'未建檔'}</b></button>})}</div></div>}
  {tab===4?<article>{pick(compare,mode,C,'比較方式')}{pick(['全部商品',...goods.map(x=>x.name)],focus,F,'比較商品',[-1,...goods.map((_,i)=>i)])}
- {[3,4].includes(mode)&&<><p>以下場地取代上方夜市與星期條件。{mode===3?'使用全部歷史。':''}</p><header>{pick(names,ma,A,'場地 A',ids)}{mode===4&&pick(names,mb,B,'場地 B',ids)}</header></>}
+ {[3,4].includes(mode)&&<><p>{owner?'此處星期取代上方星期條件。':'以下場地取代上方夜市與星期條件。'}{mode===3?'使用全部歷史。':''}</p><header>{pick(names,ma,A,'場地 A',ids)}{mode===4&&pick(names,mb,B,'場地 B',ids)}</header></>}
  {mode===5&&<>A{dates(ra,R)}B{dates(rb,U)}</>}
  <p>A　{label(l)} · {left.days} 場<br/>B　{label(b)} · {right.days} 場</p>
  {left.days&&right.days?<><h2>{!item?'每場平均營收':item.name+' · 每場平均銷量'}</h2>{[left,right].map((x,i)=><div key={i}><header>{i?'B':'A'}<b>{focus<0?cash(x.avg):x.daily.toFixed(1)+''}</b></header><progress max={Math.max(1,...[left,right].map(v=>(focus<0?v.avg:v.daily)||0))} value={(focus<0?x.avg:x.daily)||0}/></div>)}<div className="compare"><b>指標</b><b>A</b><b>B</b><b>變化</b></div>{cmp.map(row=><div key={row[0]} className="compare">{row.map((v,i)=><span key={i}>{v}</span>)}</div>)}<p>變化以 B 為基準。期間天數不同時，請優先比較場均。</p></>:<p>兩組都需有營業紀錄，請調整範圍。</p>}</article>:!list.length?<article>{invalid?'請確認起訖日期':'這段期間沒有符合的營業紀錄。'} <button onClick={()=>{setStore(0);Q(initial)}}>重設</button></article>:<>
@@ -104,9 +109,9 @@ export default function Sales({goods,all,store,setStore,goal,settings}:Props){
  </div>})}
  </div>}</details>})}</article></>}
  {tab===2&&(item?<><header><button onClick={()=>go(2)}>‹ 排行</button>{pick(goods.map(x=>x.name),focus,F,'商品')}</header>{chart()}<article>{tiles([['售出量',f(item.sold)],['平均每場',item.daily.toFixed(1)],['帶出',f(item.out)],['剩餘',f(item.left)],['售出率',pct(100-item.rate)],['銷額占比',pct(item.share)],['銷售額',cash(item.rev)],['估算毛利',cash(item.profit)],['毛利率',pct(item.margin)],['毛利貢獻',r.profit?pct(item.profit/r.profit*100):'—']])}<button onClick={()=>go(4,focus)}>比較這個商品 ›</button></article>{marketsList()}</>:ranking())}
- {tab===3&&<>{marketsList()}{chart()}<button onClick={()=>{C(4);go(4)}}>選擇兩場比較 →</button></>}</>}
- <footer>場地按固定星期推定，臨時換場請按日期查詢。數量按各品項盤點單位加總，剩餘率為總剩餘 ÷ 總帶出。銷額優先按盤點時單價推算，估算毛利使用留存批價或目前成本、批價，不含其他費用。</footer>
+ {tab===3&&<>{marketsList()}{chart()}<button onClick={()=>{C(4);go(4)}}>{owner?'選擇兩個星期比較 →':'選擇兩場比較 →'}</button></>}</>}
+ <footer>{owner?'本店以營業日的星期分組。':'場地按固定星期推定，臨時換場請按日期查詢。'}數量按各品項盤點單位加總，剩餘率為總剩餘 ÷ 總帶出。銷額優先按盤點時單價推算，估算毛利使用留存批價或目前成本、批價，不含其他費用。</footer>
  </section>
  function goTab(t:number){go(t)}
- function save(x:typeof saved){D(x);localStorage.setItem('dkSalesFavoritesV1',JSON.stringify(x))}
+ function save(x:typeof saved){D(x);localStorage.setItem(favoritesKey,JSON.stringify(x))}
 }

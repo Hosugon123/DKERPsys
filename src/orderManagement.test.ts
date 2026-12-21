@@ -84,3 +84,78 @@ it('changed quantities require rechecking',async()=>{
  await render(3);expect(box.querySelector('input')!.checked).toBe(false)
  await act(async()=>root.unmount())
 })
+import Dashboard from './views/Dashboard'
+import {setOrderStallCountStamp} from './lib/orderHistoryStorage'
+it('franchise sales in dashboard only include this owner, with no store selector',async()=>{
+ const {shop,admin,use}=fixture()
+ const other=createSystemUser({loginId:'check986',role:'franchisee',name:'另一店',employeeOrgType:'hq',email:'other@example.invalid',phone:'0900000001',storeLabel:'另一家店',orderStoreCode:'986'})
+ use(other)
+ const lines=[{productId:BASE_SUPPLY_ITEMS[0].id,name:BASE_SUPPLY_ITEMS[0].name,qty:4,unit:'份' as const,unitPrice:50}]
+ const oid=appendProcurementOrderEntry({lines,actorRole:'franchisee',totalAmount:200,orderDateYmd:'2025-01-03'})
+ updateOrderStatusInEitherStore(oid,'已完成')
+ setOrderStallCountStamp(oid,{snapshot:{actualRevenue:'97531',updatedAt:new Date().toISOString(),lines:{[lines[0].productId]:{out:'50',remain:'4'}}},basisYmd:'2025-01-03',completedAt:new Date().toISOString()})
+ const stamp=(actual:string)=>{
+   const o=loadOrderHistory().find(x=>x.status==='已完成'&&x.actorUserId===(actual==='13579'?shop.id:admin.id))
+   if(!o)return
+   const snapshot={actualRevenue:actual,updatedAt:new Date().toISOString(),lines:Object.fromEntries(o.lines.map(l=>[l.productId,{out:'5',remain:'1'}]))}
+   setOrderStallCountStamp(o.id,{snapshot,basisYmd:'2025-01-03',completedAt:snapshot.updatedAt})
+ }
+ use(admin);stamp('86420');use(shop);stamp('13579')
+ const box=document.createElement('div');document.body.append(box)
+ const root=createRoot(box)
+ await act(async()=>root.render(createElement(Dashboard,{userRole:'franchisee'})))
+ await act(async()=>[...box.querySelectorAll('summary')].find(b=>b.textContent==='本店銷售數據')!.click())
+ const report=box.querySelector('.ds')!
+ await act(async()=>report.querySelector<HTMLButtonElement>('.query')!.click())
+ expect(report.querySelector('select[aria-label="店舖"]')).toBeNull()
+ await act(async()=>[...report.querySelectorAll('button')].find(b=>b.textContent==='全部')!.click())
+ expect(report.textContent).not.toContain('97,531')
+ expect(report.textContent).not.toContain('86,420')
+ expect(report.textContent).toContain('13,579')
+ expect(report.textContent).not.toContain('水門')
+ await act(async()=>[...report.querySelectorAll('button')].find(b=>b.textContent==='日報')!.click())
+ expect(report.querySelector('details')?.textContent).toContain('總帶出15售出12剩餘3剩餘率20.0%')
+ await act(async()=>root.unmount())
+})
+for(const role of ['admin','franchisee'] as const)it(role+' previews before confirming a single two-unit shortage',async()=>{
+ HTMLDialogElement.prototype.showModal=function(){this.open=true}
+ HTMLDialogElement.prototype.close=function(){this.open=false}
+ const {use,admin,shop}=fixture()
+ if(role==='admin')use(admin)
+ const {box,click,close}=await mount(role)
+ if(role==='franchisee')await click('.orderTile')
+ await click('.adjustBtn')
+ if(role==='admin'){
+  expect(box.querySelectorAll('.pickChoice')).toHaveLength(2)
+  const opts=[...box.querySelectorAll('.pickChoice')]
+  await click('.pickChoice',opts.findIndex(c=>c.textContent?.includes('測試店')))
+ }
+ const prior=box.querySelector('.pickPanel')!.textContent!
+ await click('.stepPick button')
+ expect(box.querySelector('.pickPanel')!.textContent).toContain('4 → 2')
+ expect(box.querySelector('.pickPanel')!.textContent).not.toEqual(prior)
+ await click('.commitPick')
+ await act(async()=>{await new Promise(r=>setTimeout(r,100))})
+ expect(box.querySelector('[role=alert]')?.textContent).toBeFalsy()
+ expect(box.querySelector('.pickPanel')).toBeNull()
+ use(shop)
+ const changed=loadOrderHistory().filter(o=>o.lines.some(l=>l.qty===2))
+ expect(changed).toHaveLength(1)
+ expect(changed[0].totalAmount).toBeCloseTo(changed[0].lines.reduce((t,l)=>t+l.qty*l.unitPrice,0))
+ await close()
+})
+import {prepareAdjustment} from './AdjustPick'
+import {updateEditableOrderLinesById} from './lib/orderHistoryStorage'
+it('rejects stale quantity previews and locked or canceled orders',()=>{
+ fixture()
+ const order=loadOrderHistory().find(x=>x.status==='待出貨')!
+ const choice={order,index:0,store:'測試店'}
+ expect(prepareAdjustment(choice,2).lines[0].qty).toBe(2)
+ updateEditableOrderLinesById(order.id,order.lines.map((l,i)=>i?l:{...l,qty:9}))
+ expect(()=>prepareAdjustment(choice,2)).toThrow()
+ const shipped=loadOrderHistory().find(x=>x.status==='已完成')!
+ setOrderStallCountStamp(shipped.id,{snapshot:{lines:{},actualRevenue:'500',updatedAt:new Date().toISOString()},basisYmd:'2025-01-03',completedAt:new Date().toISOString()})
+ for(const o of loadOrderHistory().filter(x=>x.status!=='待出貨')){
+  expect(()=>prepareAdjustment({...choice,order:o},2)).toThrow()
+ }
+})

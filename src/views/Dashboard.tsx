@@ -1100,7 +1100,7 @@ export default function Dashboard({
   /** 銷售數據表列點選之聚焦日（null 時取區間內最近一筆同名星期） */
   const [stallBoardFocusYmd, setStallBoardFocusYmd] = useState<string | null>(null);
   const dashboardOrderDateRanges = useMemo(() => {
-    if (stallSalesBoardOpen && (stallSalesBoardRange.kind === 'none'||(!classic&&realIsAdmin&&!viewAsFranchisee))) return undefined;
+    if (stallSalesBoardOpen && (stallSalesBoardRange.kind === 'none'||(!classic&&(realIsAdmin||userRole==="franchisee")))) return undefined;
     const ranges: DashboardOrderDateRange[] = [
       dashboardOrderDateRangeFromPeriod(summaryPeriod),
       dashboardOrderDateRangeFromPeriod(adminFinancePeriod),
@@ -1121,7 +1121,7 @@ export default function Dashboard({
     nonAdminStallGapRange,
     productChartsOpen,
     productChartsPeriod,
-    stallSalesBoardOpen,classic,realIsAdmin,viewAsFranchisee,
+    stallSalesBoardOpen,classic,realIsAdmin,viewAsFranchisee,userRole,
     stallSalesBoardRange,
     summaryPeriod,
   ]);
@@ -1544,7 +1544,7 @@ export default function Dashboard({
   }, [
     franchiseStallSalesBoardOwnerUserId,
     sameWeekdayProductSoldStats.rows.length,
-    stallSalesBoardOpen,classic,realIsAdmin,viewAsFranchisee,
+    stallSalesBoardOpen,classic,realIsAdmin,viewAsFranchisee,userRole,
     stallSalesBoardPage,
     stallSalesBoardRange,
     stallSalesBoardTotalPages,
@@ -1567,30 +1567,33 @@ export default function Dashboard({
     return () => window.removeEventListener(REVENUE_BASELINE_UPDATED_EVENT, onUpdate);
   }, []);
 
+  const salesOwner=franchiseStallSalesBoardOwnerUserId
+  const canUseSales=isAdmin||!!salesOwner&&(userRole==='franchisee'||realIsAdmin)
   const salesData=useMemo(()=>{
-    if (!stallSalesBoardOpen || classic || !realIsAdmin || viewAsFranchisee) return null;
+    if (!stallSalesBoardOpen || classic || !canUseSales) return null;
     const snapshots=new Map<string,Part[]>();
     const seen=new Set<string>();
     for(const o of effectiveOrders){
-      if(!orderCountsTowardStallEconomics(o)||(!bossAllStoreSalesBoard&&!orderIsHeadquartersDirectScoped(o)))continue;
+      if(!orderCountsTowardStallEconomics(o)||(salesOwner?!orderMatchesFranchiseeBusinessDash(o,salesOwner):!bossAllStoreSalesBoard&&!orderIsHeadquartersDirectScoped(o)))continue;
       const ymd=stallSalesBoardRowYmd(o);
       if(!ymd||!stallSalesEconomicsByYmd.has(ymd))continue;
-      const key=(resolveOrderStallStorageScopeId(o)??HQ_SCOPE_ID)+'/'+o.stallCountBasisYmd;
+      const scope=salesOwner?'scope:franchisee:'+salesOwner:resolveOrderStallStorageScopeId(o)??HQ_SCOPE_ID;
+      const key=scope+'/'+o.stallCountBasisYmd;
       if(!o.stallCountSnapshot&&seen.has(key))continue;
-      const snap=o.stallCountSnapshot ?? (o.stallCountBasisYmd ? getSalesRecordForStatistics(o.stallCountBasisYmd,resolveOrderStallStorageScopeId(o)) : null);
+      const snap=o.stallCountSnapshot ?? (o.stallCountBasisYmd ? getSalesRecordForStatistics(o.stallCountBasisYmd,scope) : null);
       if(!snap)continue;
       if(!o.stallCountSnapshot)seen.add(key);
       const parts=snapshots.get(ymd)??[];
-      parts.push({snap,...retailViewForStallOrder(o)});
+      parts.push(salesOwner?{snap,retailView:FRANCHISE_STALL_VIEW,franchiseeOwnerUserId:salesOwner}:{snap,...retailViewForStallOrder(o)});
       snapshots.set(ymd,parts);
     }
     if(!bossAllStoreSalesBoard)for(const ymd of stallSalesEconomicsByYmd.keys()){
       if(snapshots.has(ymd))continue;
-      const snap=getSalesRecordForStatistics(ymd,HQ_SCOPE_ID);
-      if(snap)snapshots.set(ymd,[{snap,retailView:HQ_STALL_VIEW}]);
+      const snap=getSalesRecordForStatistics(ymd,salesOwner?'scope:franchisee:'+salesOwner:HQ_SCOPE_ID);
+      if(snap)snapshots.set(ymd,[salesOwner?{snap,retailView:FRANCHISE_STALL_VIEW,franchiseeOwnerUserId:salesOwner}:{snap,retailView:HQ_STALL_VIEW}]);
     }
     return buildSalesDays(stallSalesEconomicsByYmd,snapshots)
-  },[stallSalesBoardOpen,classic,realIsAdmin,viewAsFranchisee,effectiveOrders,bossAllStoreSalesBoard,stallSalesEconomicsByYmd,getSalesRecordCached]);
+  },[stallSalesBoardOpen,classic,realIsAdmin,viewAsFranchisee,userRole,salesOwner,canUseSales,effectiveOrders,bossAllStoreSalesBoard,stallSalesEconomicsByYmd,getSalesRecordCached]);
   const focusDayWeekdayIdx = useMemo(
     () => (calendarWeekFocusYmd ? mondayFirstWeekdayIndexFromYmd(calendarWeekFocusYmd) : null),
     [calendarWeekFocusYmd],
@@ -2258,8 +2261,8 @@ export default function Dashboard({
               aria-hidden
             />
           </summary>
-          {stallSalesBoardOpen && realIsAdmin && !viewAsFranchisee && <div id="sales" className="sales-switch"><span>銷售查詢</span><button onClick={()=>setClassic(v=>!v)}>{classic?'新版查詢':'原版查詢'} ⇄</button></div>}
-          {salesData ? <Sales {...salesData} store={bossAllStoreSalesBoard?1:0} setStore={v=>setBossStallSalesScope(v?'all':'direct')} goal={Array.from({length:7},(_,j)=>getRevenueBaselineTarget(stallRevenueBaselineScopeId,(j+6)%7)??0)} settings={<StallRevenueBaselinePanel scopeId={stallRevenueBaselineScopeId}/>}/> : stallSalesBoardOpen ? (
+          {stallSalesBoardOpen && canUseSales && <div id="sales" className="sales-switch"><span>銷售查詢</span><button onClick={()=>setClassic(v=>!v)}>{classic?'新版查詢':'原版查詢'} ⇄</button></div>}
+          {salesData ? <Sales key={stallRevenueBaselineScopeId} owner={salesOwner} {...salesData} store={bossAllStoreSalesBoard?1:0} setStore={v=>isAdmin&&setBossStallSalesScope(v?'all':'direct')} goal={Array.from({length:7},(_,j)=>getRevenueBaselineTarget(stallRevenueBaselineScopeId,(j+6)%7)??0)} settings={<StallRevenueBaselinePanel scopeId={stallRevenueBaselineScopeId}/>}/> : stallSalesBoardOpen ? (
           <div className="px-4 sm:px-5 pb-4 sm:pb-5 pt-4 border-t border-zinc-800/80 space-y-4">
             {!bossAllStoreSalesBoard ? <StallRevenueBaselinePanel scopeId={stallRevenueBaselineScopeId} /> : null}
             <div className="rounded-xl border border-zinc-600/80 bg-zinc-900/70 p-3 sm:p-4 space-y-3 ring-1 ring-amber-600/10">

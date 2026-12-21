@@ -83,3 +83,20 @@ html.dk .orderWorkspace>details summary h3{font-size:16px}
 .dk .receive label{font-size:17px;border-top:1px solid var(--edge);padding:5px 8px}
 .dk .receive input{width:27px;height:27px;accent-color:var(--mint);flex-shrink:0}
 .dk .receive [data-done=true],.dk .receive [data-done=true] span{color:var(--mint);background:var(--in)}
+.dk .receiveRow{display:flex;align-items:center;border-top:1px solid var(--edge);gap:5px}
+.dk .receiveRow label{flex:1;min-width:0;border:none;padding-inline:3px}
+.dk .receiveRow span{white-space:nowrap}
+.dk .adjustWrap .adjustBtn{color:var(--a);background:var(--warm);font-size:14px;min-height:42px;padding:6px 10px}
+.dk .adjustWrap small{display:block;color:var(--mint)}
+.dk dialog.pickPanel{position:fixed;inset:0;margin:auto;width:min(410px,94vw);max-height:80dvh;overscroll-behavior:contain;overflow:auto;padding:18px;background:var(--card);color:var(--fg);border:1px solid var(--edge);border-radius:18px;font-size:16px;text-align:left;white-space:normal}
+.dk .pickPanel::backdrop{background:#07142198}
+.dk .pickPanel h3{font-size:18px;margin-bottom:12px}
+.dk .pickPanel p{font-size:14px;line-height:1.6;padding:10px 0;color:var(--dim)}
+.dk .pickPanel button{background:var(--in);color:var(--fg);min-height:46px;padding:6px 12px;font-size:16px}
+.dk .pickPanel button.pickChoice{width:100%;margin-bottom:8px;text-align:left;font-size:14px}
+.dk .pickPanel button.commitPick{float:right;background:#ffc15a;color:#241804}
+.dk .pickPanel .stepPick{display:grid;grid-template-columns:1fr 1fr 1.6fr 1fr 1fr;gap:5px;margin:8px 0}
+.dk .pickPanel .stepPick button{padding:0;color:var(--a);background:var(--warm)}
+.dk .pickPanel .stepPick input{min-width:0;width:100%;height:48px;font-weight:700;font-size:17px;text-align:center;padding:0;border:1px solid var(--edge);border-radius:9px}
+.dk .pickPanel p[role=alert]{color:#d14141}
+@media(max-width:767px){.dk dialog.pickPanel{margin:auto auto max(18px,env(safe-area-inset-bottom))}}

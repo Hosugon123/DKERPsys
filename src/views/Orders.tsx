@@ -1,3 +1,6 @@
+import {prepareAdjustment,type AdjustConfig} from '../AdjustPick'
+import {orderMatchesSessionScope} from '../lib/orderHistoryStorage'
+import {getDataScopeContext} from '../lib/dataScope'
 import Receive from '../Receive'
 import {useLayoutEffect} from 'react'
 import CheckGoods from '../CheckGoods'
@@ -2831,11 +2834,32 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
     return { total };
   }, [priceAdjustOrderId, priceAdjustLines]);
 
+  const [adjusting,setAdjusting]=useState(false)
+  const adjustLock=useRef(false)
+  const canAdjust=(o:RawOrder)=>canEditOrderInList(o,userRole)&&!orderHasStallCountCompleted(o)&&
+    (isHeadquarters?o.status==='待出貨':userRole==='franchisee'&&o.status!=='已取消'&&orderMatchesSessionScope(o))
+  const adjust:AdjustConfig={
+    orders:isHeadquarters?rawList.filter(canAdjust):[],label:orderStoreLabelForSummary,
+    blocked:adjusting||!!pickingOrderId||!!priceAdjustOrderId||!!draftConflict,
+    save:async(c,qty)=>{
+      if(adjustLock.current||adjust.blocked||!canAdjust(c.order)||getDataScopeContext().role!==userRole||
+        !rawList.some(o=>o.id===c.order.id&&canAdjust(o)))throw Error('請確認編輯權限與訂單狀態，或先完成其他編輯。')
+      const change=prepareAdjustment(c,qty)
+      adjustLock.current=true;setAdjusting(true)
+      try{
+        const result=await ordersApi.updateEditableOrderLinesById(c.order.id,change.lines,change.version)
+        if(result.ok===false)throw Error(pickingErrorMessage(result))
+        await syncOrders()
+        const stored=readOrderLinesByIdFromStores(c.order.id)
+        if(!stored||!orderLineQtyMapsEqual(change.lines,stored))throw Error('儲存後數量不一致，請重新整理再核對。')
+      }finally{adjustLock.current=false;setAdjusting(false)}
+    }
+  }
   const orderEditDockActive = pickingOrderId != null || priceAdjustOrderId != null;
 
   return (
     <fieldset
-      disabled={priceAdjustSaving}
+      disabled={priceAdjustSaving||adjusting}
       className={cn('min-w-0 border-0 p-0 orderWorkspace space-y-3 pb-1', orderEditDockActive && 'pb-32')}
       onClickCapture={(e) => {
         if (priceAdjustSaveInFlightRef.current) {
@@ -2984,7 +3008,7 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
         printSlips={openStoreOrderPrintSlips}
       />
 
-      {userRole!=='franchisee'&&openStoreOrderPrintSlips.length>0&&<CheckGoods slips={openStoreOrderPrintSlips}/>}
+      {userRole!=='franchisee'&&openStoreOrderPrintSlips.length>0&&<CheckGoods slips={openStoreOrderPrintSlips} adjust={isHeadquarters?adjust:undefined}/>}
       <div className="listMode"><b>訂單列表 · {filteredOrders.length}</b><div>{['精簡','詳細'].map((label,i)=><button type="button" key={label} aria-pressed={compact===(i===0)} onClick={()=>{layout(!i);localStorage.setItem('orderDensity',i?'detail':'compact')}}>{label}</button>)}</div></div>
       <div className="space-y-4">
         {filteredOrders.length === 0 && (
@@ -3068,7 +3092,7 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
                 {!compact&&<span className="who"><span>下單　{displayOrderCreatedByLabel(raw)} · {formatSlashDateTimeWithWeekdayFromIso(raw.createdAt)}</span><span>盤點　{raw.stallCountCompletedAt?displayOrderStallCountCompletedByLabel(raw):'尚未盤點'}</span><span>異動　{formatSlashDateTimeWithWeekdayFromIso(raw.updatedAt||raw.createdAt)}</span></span>}
               </button>}
               {isExpanded&&<div className="inlineOrder" id={'detail-'+order.id}>
-              {userRole==='franchisee'&&order.status!=='已取消'&&!stallLocked&&expandedOrderDetail&&!isPickingThis&&<Receive id={order.id} lines={expandedOrderDetail.printLines}/>}
+              {userRole==='franchisee'&&order.status!=='已取消'&&!stallLocked&&expandedOrderDetail&&!isPickingThis&&<Receive id={order.id} lines={expandedOrderDetail.printLines} adjust={raw&&canAdjust(raw)?{...adjust,orders:[raw]}:undefined}/>}
               <details className="orderMeta"><summary>訂單資料與金額明細</summary>
               {/* Order Header / Summary：左側＋金額可點展開；刪除鈕僅超級管理員，浮在右上角 */}
               <div
