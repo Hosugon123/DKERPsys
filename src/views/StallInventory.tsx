@@ -1,3 +1,4 @@
+import Thumb from '../Thumb'
 import { useCallback, useEffect, useMemo, useRef, useState, type SyntheticEvent } from 'react';
 import {
   Boxes,
@@ -200,7 +201,7 @@ export default function StallInventory({ userRole }: { userRole: UserRole }) {
   usePersistWorkDraft(
     WORK_DRAFT_IDS.stallInventory,
     { basisYmd: stallBasisYmd, viewOrderId, snap },
-    stallDirty,
+    stallDirty, 0,
   );
 
   useEffect(() => {
@@ -247,7 +248,7 @@ export default function StallInventory({ userRole }: { userRole: UserRole }) {
         ...prev,
         lines: {
           ...prev.lines,
-          [id]: { ...prev.lines[id], [key]: value, ...(key === 'remain' ? { remainSource: 'counted' as const } : {}) },
+          [id]: { ...prev.lines[id], [key]: value, ...(key === 'remain' ? { soldAt:undefined, remainSource: 'counted' as const } : {}) },
         },
       }));
     },
@@ -536,65 +537,45 @@ export default function StallInventory({ userRole }: { userRole: UserRole }) {
     setTimeout(() => setRecomputeMsg(null), 7000);
   };
 
+
+  const [thumb,openThumb]=useState(false)
+  const carried=rows.filter(r=>r.c.out>0)
+  const done=carried.filter(r=>!r.c.remainUnfilled).length
+  const left=carried.length-done
+  const filled=carried.length>0&&left===0
+  function beginCount(){
+    if(!viewOrder)return
+    if(!carried.length)onImportFromOrders()
+    openThumb(true)
+  }
+  function countSave(ids:string[],remain:string,soldAt?:string){
+    setSnap(p=>{
+      const lines={...p.lines}
+      for(const id of ids)lines[id]={...lines[id],remain,remainSource:'counted',...{soldAt:soldAt||undefined}}
+      return {...p,lines}
+    })
+  }
+  function review(){
+    countSave(rows.filter(x=>x.c.out===0&&x.c.remainUnfilled).map(x=>x.item.id),'0')
+    openThumb(false)
+    requestAnimationFrame(()=>document.getElementById('stallRevenue')?.scrollIntoView({block:'center'}))
+  }
   return (
-    <fieldset disabled={stallCountSubmitting} className="min-w-0 border-0 p-0 space-y-4 max-w-[1600px] mx-auto pb-24"
+    <fieldset disabled={stallCountSubmitting} className="countHome min-w-0 border-0 p-0"
       onClickCapture={(e) => {
         if (stallSubmitInFlightRef.current) { e.preventDefault(); e.stopPropagation(); }
       }}
       onChangeCapture={(e) => {
         if (stallSubmitInFlightRef.current) e.stopPropagation();
       }}>
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-        <div>
-          <h2 className="text-2xl sm:text-3xl font-bold tracking-tight flex items-center gap-2">
-            <Boxes className="text-amber-500 shrink-0" size={28} />
-            攤上盤點
-          </h2>
-          {snap.lastSavedByName && (
-            <p className="text-xs text-zinc-500 mt-1">本日表單最近存檔：{snap.lastSavedByName}</p>
-          )}
-        </div>
-        <div className="w-full sm:w-auto grid grid-cols-1 sm:flex sm:flex-wrap sm:items-center gap-2">
-          <div className="w-full sm:w-auto flex items-center justify-between sm:justify-start gap-2 rounded-xl border-2 border-zinc-700 bg-zinc-900/80 px-3 py-2.5 text-sm text-zinc-300">
-            <span className="text-zinc-400">盤點時間</span>
-            <span className="min-w-0 text-right sm:text-left text-amber-400 font-medium tabular-nums">
-              {formatSlashDateTimeFromIso(nowIso)}
-            </span>
-          </div>
-          <button data-action="finish"
-            type="button"
-            onClick={requestInventoryComplete}
-            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 min-h-[44px] px-4 rounded-xl bg-amber-600 text-zinc-950 font-semibold text-sm hover:bg-amber-500"
-          >
-            <CheckCircle2 size={18} />
-            盤點完成
-          </button>
-        </div>
-      </div>
-
-      {saveFlash && <p className="text-sm text-emerald-400">已寫入。</p>}
-
-      <div
-        className="rounded-2xl border border-amber-900/50 bg-amber-950/15 p-4"
-        role="region"
-        aria-label="帶出依據之叫貨訂單"
-      >
-        <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
-          <div className="min-w-0">
-            <h3 className="text-sm font-semibold text-amber-200/90 flex items-center gap-2">
-              <ClipboardList size={16} className="text-amber-500 shrink-0" />
-              盤點之叫貨訂單
-            </h3>
-          </div>
-          <button data-action="import-order"
-            type="button"
-            onClick={onImportFromOrders}
-            className="shrink-0 inline-flex items-center justify-center gap-2 min-h-[40px] px-3 rounded-xl border border-amber-800/60 bg-amber-950/40 text-amber-200 text-sm font-semibold hover:bg-amber-900/50"
-          >
-            <PackagePlus size={16} className="text-amber-500" />
-            植入訂單
-          </button>
-        </div>
+      {thumb&&viewOrder&&rows.some(x=>x.c.out>0)&&<Thumb key={viewOrder.id} rows={rows} label={resolveOrderStoreLabel(viewOrder)+' · '+stallBasisYmd.slice(5)} close={()=>openThumb(false)} review={review} save={countSave}/>}
+      <div className="homeTitle"><h2><Boxes size={23}/> 攤上盤點</h2><small>試用版 · {formatSlashDateTimeFromIso(nowIso).split(' ').pop()}</small></div>
+      {(saveFlash||snap.lastSavedByName)&&<p>{saveFlash?'已寫入。':'最近存檔：'+snap.lastSavedByName}</p>}
+      <div className="homeCard sourceCard" role="region" aria-label="帶出依據之叫貨訂單">
+        <div className="homeRow"><h3><i>1</i>選擇訂單</h3>
+        <button type="button" className="reloadOut" disabled={!viewOrder} data-action="import-order" onClick={()=>{
+          if(!done||confirm('重新帶入會清除已盤數量。確定繼續？'))onImportFromOrders()
+        }}>{carried.length?'重新帶入':'帶入貨量'}</button></div>
         {recomputeMsg && <p className="text-sm text-amber-200/90 mt-3">{recomputeMsg}</p>}
         {ordersInWindow.length === 0 ? (
           <p className="text-sm text-zinc-500 mt-3">
@@ -603,7 +584,7 @@ export default function StallInventory({ userRole }: { userRole: UserRole }) {
         ) : (
           <div className="mt-3 space-y-2">
             <label className="block w-full text-xs text-zinc-500">
-              <span className="text-zinc-400">植入訂單</span>
+              <span className="sr-only">選擇盤點訂單</span>
               <div className="relative mt-1.5 w-full">
                 <ChevronDown
                   size={18}
@@ -612,14 +593,13 @@ export default function StallInventory({ userRole }: { userRole: UserRole }) {
                 />
                 <select
                   value={viewOrderId}
-                  onChange={(e) => setViewOrderId(e.target.value)}
+                  onChange={(e) => {if(!stallDirty||confirm('切換訂單會放棄本頁未送出的變更，確定切換？'))setViewOrderId(e.target.value)}}
                   className="w-full max-w-none cursor-pointer appearance-none rounded-lg border border-zinc-700 bg-zinc-950/80 py-2 pl-3 pr-10 text-sm text-zinc-200 focus:outline-none focus:ring-2 focus:ring-amber-800/50 box-border"
                 >
                   {ordersInWindow.map((o) => (
                     <option key={o.id} value={o.id}>
-                      {formatSlashYmdWithWeekdayFromYmd(effectiveOrderDateYmd(o))} ·
+                      {resolveOrderStoreLabel(o)} · {effectiveOrderDateYmd(o).slice(5)} · #{o.id.slice(-6)} ·
                       建單 {displayOrderCreatedByLabel(o)} ·
-                      {resolveOrderStoreLabel(o)} ·
                       單號 {o.id} ·
                       {procurementStatusDisplay(o.status)}／{o.stallCountCompletedAt ? '已盤點' : '未盤點'}
                     </option>
@@ -780,69 +760,28 @@ export default function StallInventory({ userRole }: { userRole: UserRole }) {
         )}
       </div>
 
-      <div
-        className="rounded-xl border border-amber-800/55 bg-amber-950/20 overflow-hidden divide-y divide-amber-900/40"
-        role="region"
-        aria-label="盤點彙總"
-      >
-        <section className="p-3 sm:p-5 space-y-3 sm:space-y-4">
-          <div className="flex items-center gap-2 min-w-0">
-            <span
-              className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 border border-amber-600/35"
-              aria-hidden
-            >
-              <ClipboardList className="text-amber-400/95" size={15} strokeWidth={2} />
-            </span>
-            <div className="min-w-0">
-              <h3 className="text-sm font-semibold text-amber-100 tracking-wide">預估與帳面</h3>
-            </div>
-          </div>
-          <div className="grid grid-cols-1 min-[380px]:grid-cols-3 gap-2.5 sm:gap-3">
-            <div className="rounded-lg border border-zinc-800/90 bg-black/25 px-3 py-2.5 sm:py-3">
-              <p className="text-[0.65rem] sm:text-xs text-zinc-500 uppercase tracking-wide">預估金額</p>
-              <p className="mt-1 text-lg sm:text-xl font-semibold text-emerald-400 tabular-nums leading-none">
-                $ {money(dayKpi.estTotal)}
-              </p>
-            </div>
-            <div className="rounded-lg border border-zinc-800/90 bg-black/25 px-3 py-2.5 sm:py-3">
-              <p className="text-[0.65rem] sm:text-xs text-zinc-500 uppercase tracking-wide">
-                剩餘貨品金額
-              </p>
-              <p className="mt-1 text-lg sm:text-xl font-semibold text-emerald-400/90 tabular-nums leading-none">
-                $ {money(dayKpi.remGoodsValue)}
-              </p>
-            </div>
-            <div className="rounded-lg border border-rose-900/45 bg-rose-950/[0.14] px-3 py-2.5 sm:py-3 ring-1 ring-rose-500/10 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)]">
-              <p className="text-[0.65rem] sm:text-xs text-rose-200/65 font-medium uppercase tracking-wide">
-                應有營業額
-              </p>
-              <p className="mt-1 text-lg sm:text-xl font-semibold text-rose-300 tabular-nums leading-none">
-                $ {money(dayKpi.shouldRevenue)}
-              </p>
-            </div>
-          </div>
+      <div className="homeCard tally">
+        <div className="homeRow"><h3><i>2</i>盤點剩餘</h3>
+        <strong>{carried.length?done+' / '+carried.length+' 項':viewOrder?'待帶入':'尚無訂單'}</strong></div>
+        <progress max={carried.length||1} value={done}/>
+        <button type="button" className="thumbLaunch" onClick={beginCount} disabled={!viewOrder}><ClipboardList size={19}/>{!carried.length?'帶入訂單並開始盤點':filled?'查看或修改盤點':'繼續盤點 · 還有 '+left+' 項'}</button>
+        {estimatedRows.length>0&&<small>其中 {estimatedRows.length} 項為估算</small>}
+      </div>
+      <div className="homeCard balance" role="region" aria-label="盤點彙總">
+        <section>
+        <div className="homeRow"><h3><i>3</i>實收對帳</h3><small>{filled?'已盤完':carried.length?'盤點中 · 金額暫估':'等待帶入'}</small></div>
+        <div className="expected"><div className="homeRow"><span>預估帶出金額</span><b>{carried.length?'$'+money(dayKpi.estTotal):'—'}</b></div>
+        <div className="homeRow"><span>扣除剩餘貨值</span><b>{done?'−$'+money(dayKpi.remGoodsValue):'—'}</b></div>
+        <div className="homeRow"><b>應有營業額</b><strong>{done?'$'+money(dayKpi.shouldRevenue):'—'}</strong></div></div>
         </section>
-
-        <section className="p-3 sm:p-5 space-y-4 sm:space-y-5">
-          <div className="flex items-center gap-2 min-w-0">
-            <span
-              className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 border border-amber-600/35"
-              aria-hidden
-            >
-              <Wallet className="text-amber-400/95" size={15} strokeWidth={2} />
-            </span>
-            <div className="min-w-0">
-              <h3 className="text-sm font-semibold text-amber-100 tracking-wide">實收對帳</h3>
-            </div>
-          </div>
-
-          <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:gap-4">
+        <section>
+          <div className="cashBlock">
             <label className="block min-w-0 flex-1 space-y-1.5 lg:max-w-[16rem]">
               <span className="text-xs font-medium text-zinc-400">實收現金</span>
               <input
                 type="text"
                 inputMode="decimal"
-                value={snap.actualRevenue}
+                id="stallRevenue" value={snap.actualRevenue}
                 onChange={(e) => setSnap((p) => ({ ...p, actualRevenue: e.target.value }))}
                 className="w-full min-h-11 rounded-lg border border-zinc-600 bg-zinc-900 px-3 py-2.5 text-base text-amber-100 font-mono tabular-nums shadow-inner"
                 placeholder="0"
@@ -873,6 +812,7 @@ export default function StallInventory({ userRole }: { userRole: UserRole }) {
                     : `${ledgerGap < 0 ? '−' : '+'}$${money(Math.abs(ledgerGap))}`}
               </span>
             </div>
+            <details className="homeExtra"><summary>用實收估算剩餘</summary>
             <label className="flex items-center gap-2 text-sm text-amber-100">
               <input
                 type="checkbox"
@@ -896,9 +836,10 @@ export default function StallInventory({ userRole }: { userRole: UserRole }) {
             >
               <Calculator size={16} className="text-amber-400" />
               用實收估算剩餘
-            </button>
+            </button></details>
           </div>
 
+          <details className="homeExtra" open={!!ledgerGap||undefined}><summary>認列金額與落差原因</summary>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,13rem)_1fr] sm:gap-4 sm:items-end pt-1 border-t border-amber-900/35">
             <label className="flex min-w-0 flex-col gap-1.5">
               <span className="text-xs font-medium text-zinc-400">認列金額</span>
@@ -926,10 +867,11 @@ export default function StallInventory({ userRole }: { userRole: UserRole }) {
                 placeholder="例：請客、食材耗損、收銀短溢、零錢誤差…"
               />
             </label>
-          </div>
+          </div></details>
         </section>
+        <button type="button" data-action="finish" disabled={!viewOrder} onClick={requestInventoryComplete}><CheckCircle2 size={18}/>盤點完成</button>
       </div>
-
+      <details className="homeCard homeExtra"><summary>逐項明細與手動調整</summary>
       <div className="studio progressBox"><div><b>盤點進度　{rows.length-pending.length} / {rows.length}</b><span>估算 {estimatedRows.length} 項</span></div><progress value={rows.length-pending.length} max={rows.length||1}/><div><button onClick={()=>setPendingOnly(!pendingOnly)}>{pendingOnly?'顯示全部':'只看待盤 '+pending.length+' 項'}</button><button disabled={!pending.length} onClick={jump}>下一個待盤 →</button></div></div>
       <div data-pending={pendingOnly} className="stock overflow-x-auto rounded-2xl border border-zinc-800 bg-zinc-950/40 -mx-1 px-1">
         <table className="w-full min-w-[860px] text-left text-sm border-collapse">
@@ -1103,23 +1045,7 @@ export default function StallInventory({ userRole }: { userRole: UserRole }) {
         </table>
       </div>
 
-      <div
-        className="fixed bottom-4 z-40 inset-x-3 sm:inset-x-auto sm:right-6 sm:bottom-6 sm:left-auto"
-        aria-label="盤點完成"
-      >
-        <div className="rounded-2xl border border-amber-500/40 bg-zinc-950/95 backdrop-blur-md shadow-2xl shadow-black/60 ring-1 ring-amber-500/20 p-2 sm:p-2.5">
-          <button data-action="finish"
-            type="button"
-            onClick={requestInventoryComplete}
-            className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[48px] px-4 sm:px-5 rounded-xl bg-amber-600 text-zinc-950 font-semibold text-sm hover:bg-amber-500 active:scale-[0.98] ring-1 ring-amber-400/40"
-            aria-label="盤點完成"
-          >
-            <CheckCircle2 size={18} className="shrink-0" />
-            盤點完成
-          </button>
-        </div>
-      </div>
-
+      </details>
       {stallCountConfirmOpen && viewOrder && (
         <div
           className="fixed inset-0 z-[200] flex items-end sm:items-center justify-center p-4 bg-black/70 backdrop-blur-sm"
