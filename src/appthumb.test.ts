@@ -87,6 +87,8 @@ for(const role of ['worker','shop','admin'])it(role,async()=>{
  await click('.manual .thumbKeys button:nth-child(3)')
  await click('.manual .primary')
  expect(q('.manualRow button').textContent).toBe('3')
+ expect(q('.qtyToast').textContent).toContain('已記名')
+ expect(q('.qtyLog').textContent).toContain('→ 3')
  await click('.manualRow button+button')
  await click('.manual .thumbKeys button:nth-child(4)')
  expect((q('.manual .primary') as HTMLButtonElement).disabled).toBe(true)
@@ -95,8 +97,32 @@ for(const role of ['worker','shop','admin'])it(role,async()=>{
  await click('.manualRow button+button')
  await click('.manual .thumbKeys button:nth-child(2)')
  await click('.manual .primary')
+ expect(q('.qtyLog summary').textContent).toContain('1 次')
  await click('.manual .thumbFoot button')
  await click('.thumbLaunch')
  expect(q('.thumbLine').textContent).toContain('剩 2')
  await act(async()=>root.unmount());host.remove()
+})
+
+import {orders} from './services/apiService'
+import {records} from './lib/qtyAudit'
+import {loadOrderHistory,readOrderLinesByIdFromStores} from './lib/orderHistoryStorage'
+it('logs every saved edit and keeps store boundaries',async()=>{
+ localStorage.clear()
+ const login=(role:string)=>{history.replaceState({},'','/?role='+role);init()}
+ login('shop')
+ const o=loadOrderHistory().find(x=>x.status==='待出貨')!
+ const change=(qty:number)=>orders.updateEditableOrderLinesById(o.id,o.lines.map((l,i)=>i?l:{...l,qty}),undefined,true)
+ for(const n of [15,14,15,15])expect((await change(n)).ok).toBe(true)
+ expect(records()).toHaveLength(3)
+ expect(records().some(e=>e.changes.some(c=>c.before===15&&c.after===14))).toBe(true)
+ expect(records().some(e=>e.changes.some(c=>c.before===14&&c.after===15))).toBe(true)
+ const original=Storage.prototype.setItem
+ const spy=vi.spyOn(Storage.prototype,'setItem').mockImplementation(function(this:Storage,k,v){if(k.startsWith('trial-qty-audit'))throw Error('disk');original.call(this,k,v)})
+ try{await expect(change(13)).rejects.toThrow()}finally{spy.mockRestore()}
+ expect(readOrderLinesByIdFromStores(o.id)![0].qty).toBe(15)
+ login('worker')
+ expect(records()).toHaveLength(0)
+ login('admin')
+ expect(records()).toHaveLength(3)
 })

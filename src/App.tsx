@@ -1,3 +1,4 @@
+import {Alerts as QuantityAlerts} from './QtyLog'
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
@@ -342,7 +343,7 @@ export default function App() {
           </nav>
         )}
       </div>
-      <DeployUpdateBanner />
+      <QuantityAlerts key={session.userId}/><DeployUpdateBanner />
       </div>
     </GlobalErrorReporter>
   );

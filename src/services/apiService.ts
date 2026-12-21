@@ -1,3 +1,4 @@
+import {record as recordQty,diff as diffQty} from '../lib/qtyAudit'
 import {refreshRemoteBundleNow as refreshForReceipt} from './remoteSyncHub'
 /**
  * 資料存取抽象層（達客 ERP → 本機 lib/*Storage ｜ remote 時自動 PUT /api/sync-bundle）
@@ -292,13 +293,19 @@ export const orders = {
     id: string,
     nextLines: orderHistory.OrderHistoryLine[],
     expectedRevisionMs?: number,
+    fromOrderEditor=false,
   ): Promise<orderHistory.UpdateEditableOrderLinesResult> {
-    return withUiRemoteStorageWrite(() => {
+    return withUiRemoteStorageWriteNow(() => {
       if (expectedRevisionMs !== undefined && orderHistory.getOrderStorageRevisionMs(id) !== expectedRevisionMs) {
         return { ok: false, reason: 'stale_revision' };
       }
+      const before=fromOrderEditor?orderHistory.readOrderLinesByIdFromStores(id):null
+      if(fromOrderEditor&&!before)throw Error('無法核對原始數量')
       const res = orderHistory.updateEditableOrderLinesById(id, nextLines);
-      if (res.ok) stallInventory.syncStallOutAfterOrderLinesChanged(id);
+      if (res.ok) {
+        stallInventory.syncStallOutAfterOrderLinesChanged(id)
+        if(before)recordQty(id,'訂單已儲存',diffQty(before,orderHistory.readOrderLinesByIdFromStores(id)??[]))
+      }
       return res;
     }, '調整訂單貨量');
   },
