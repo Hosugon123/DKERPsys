@@ -1,9 +1,11 @@
 import {expect,it} from 'vitest'
 import {frameHeight} from './standaloneFrame'
-it('fills the missing top inset only when the viewport is short by that amount',()=>{
- expect(frameHeight(393,793,393,852,59)).toBe(852)
- expect(frameHeight(393,852,393,852,59)).toBe(0)
- expect(frameHeight(393,500,393,852,59)).toBe(0)
- expect(frameHeight(852,393,852,452,59)).toBe(0)
- expect(frameHeight(320,793,393,852,59)).toBe(0)
+it('caps the app at the visible viewport rather than adding a status bar height',()=>{
+ expect(frameHeight(793,793,1)).toBe(793)
+ expect(frameHeight(852,793,1)).toBe(793)
+ expect(frameHeight(793,852,1)).toBe(793)
+ expect(frameHeight(852,852,1)).toBe(852)
+ expect(frameHeight(852,410,1)).toBe(410)
+ expect(frameHeight(852,426,2)).toBe(852)
+ expect(frameHeight(793,0,1)).toBe(793)
 })

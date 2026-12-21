@@ -100,3 +100,37 @@ html.dk .orderWorkspace>details summary h3{font-size:16px}
 .dk .pickPanel .stepPick input{min-width:0;width:100%;height:48px;font-weight:700;font-size:17px;text-align:center;padding:0;border:1px solid var(--edge);border-radius:9px}
 .dk .pickPanel p[role=alert]{color:#d14141}
 @media(max-width:767px){.dk dialog.pickPanel{margin:auto auto max(18px,env(safe-area-inset-bottom))}}
+.dk .orderHeading,.dk .orderHeading button{display:flex;align-items:center;justify-content:space-between}
+.dk .orderHeading h2{font-size:21px}
+.dk .orderHeading button{min-height:42px;color:var(--dim);font-size:13px;font-weight:500;gap:4px}
+.dk .orderHeading button span{color:var(--a);font-weight:650}
+.dk .orderHeading button svg{transform:rotate(90deg)}
+.dk .orderHeading button[aria-expanded=true] svg{transform:rotate(-90deg)}
+.dk .orderWorkspace .todayBox>div{background:var(--card);border:1px solid var(--edge);border-radius:14px;padding:8px 4px}
+.dk .orderWorkspace .todayBox>div>div:last-child{flex:1.4}
+.dk .orderWorkspace .todayBox b{font-size:16px}
+.dk .orderWorkspace .orderTabs{border-bottom:1px solid var(--edge);margin-bottom:10px}
+.dk .orderWorkspace .orderTabs button,.dk .orderWorkspace .orderTabs button[aria-pressed=true]{background:transparent;box-shadow:none;border-radius:0;border-bottom:2px solid transparent}
+.dk .orderWorkspace .orderTabs button[aria-pressed=true]{border-bottom-color:var(--a)}
+.dk .orderTabs b,.dk .listMode small,.dk .shipStats{font-size:12px;font-weight:500;color:var(--dim)}
+.dk .orderWorkspace .listMode button{min-height:38px;font-size:13px;padding:4px 11px}
+.dk .orderWorkspace .listMode b{font-size:16px}
+.dk .shipAmount{font-size:13px;color:var(--dim)}
+.dk .shipAmount b{color:var(--fg)}
+.dk .orderWorkspace .lookup input{height:44px;min-width:0}
+.dk .orderWorkspace .lookup input::placeholder{font-size:12px}
+.dk .orderWorkspace .lookup>button{padding:6px 9px}
+.dk .orderWorkspace>details summary:has([data-action=print-sum]){gap:9px;padding:12px 14px}
+.dk .orderWorkspace>details summary:has([data-action=print-sum])>div:first-child{flex:1}
+@media(max-width:767px){
+ html.dk .orderWorkspace>section[aria-label="訂單篩選"]{padding:0 10px 4px!important}
+ .dk .orderWorkspace .todayBox{margin-top:0}
+ .dk .orderWorkspace .orderTile .who{font-size:12px}
+ .dk .orderWorkspace>details summary:has([data-action=print-sum])>div:first-child{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px}
+ .dk .orderWorkspace .shipAmount{font-size:0}
+ .dk .orderWorkspace .shipAmount b{font-size:15px}
+ .dk .orderWorkspace>details summary button{font-size:14px}
+ .dk .orderWorkspace .slim .amounts b{font-size:16px}
+ .dk .orderWorkspace .slim .identity strong{font-size:16px}
+ .dk .orderWorkspace .slim .when{font-size:12px}
+}

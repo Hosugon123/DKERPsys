@@ -1457,14 +1457,10 @@ function OpenStoreOrderSummaryPanel({
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <Package className="shrink-0 text-amber-500" size={18} />
-            <h3 className="text-lg font-semibold text-[#f5f2ed]">未完成訂單總和</h3>
-            <span className="rounded-full border border-zinc-700 bg-zinc-950/50 px-2 py-0.5 text-xs text-zinc-400">
-              出貨前對點
-            </span>
+            <h3 className="font-semibold">待出貨總和</h3>
+            <span className="shipStats">{summary.storeCount} 店 · {summary.orderCount} 筆</span>
           </div>
-          <p className="mt-1 text-xs text-zinc-500">
-            共 {summary.storeCount} 家店、{summary.orderCount} 筆訂單，叫貨金額 $ {summary.procurementAmount.toLocaleString('zh-TW')}
-          </p>
+          <p className="shipAmount">叫貨金額 <b>$ {summary.procurementAmount.toLocaleString('zh-TW')}</b></p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <button data-action="print-sum"
@@ -2868,10 +2864,11 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
         }
       }}
     >
-      <h2 className="text-3xl font-bold tracking-tight flex items-center gap-2">
-        <ListOrdered className="text-amber-500 shrink-0" size={28} />
-        訂單管理
-      </h2>
+      <div className="orderHeading">
+        <h2>訂單管理</h2>
+          <button type="button" aria-expanded={summaryOpen} onClick={()=>{fold(!summaryOpen);localStorage.setItem('orderSummary',summaryOpen?'off':'on')}}>今日 {localCalendarDay.slice(5).replace('-','/')} · <span>{todayOrders.length} 筆　{summaryOpen?'收合':'展開'}</span><NextIcon size={15}/></button>
+      </div>
+      {summaryOpen&&<div className="todayBox"><div>{[['待出貨',todayOrders.filter(isOpenStoreOrderForSummary).length],['待盤點',todayOrders.filter(o=>o.status==='已完成'&&!orderHasStallCountCompleted(o)).length],...(hideOrderBatchPriceFromEmployee?[]:[['叫貨總額',price(todayTotal)]])].map(([k,v])=><div key={k}><small>{k}</small><b>{v}</b></div>)}</div></div>}
       {carryActionError && <p role="alert" className="border-y border-rose-700 py-3 text-sm text-rose-300">{carryActionError}</p>}
 
       {draftConflict && (
@@ -2896,13 +2893,9 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
         className="rounded-2xl border border-zinc-800/90 bg-zinc-900/40 p-3 sm:p-4 space-y-3"
         aria-label="訂單篩選"
       >
-        <div className="todayBox">
-          <button type="button" aria-expanded={summaryOpen} onClick={()=>{fold(!summaryOpen);localStorage.setItem('orderSummary',summaryOpen?'off':'on')}}>今日訂單 · {localCalendarDay.slice(5).replace('-','/')}<span>{todayOrders.length} 筆　{summaryOpen?'收合 －':'展開 ＋'}</span></button>
-          {summaryOpen&&<div>{[['待出貨',todayOrders.filter(isOpenStoreOrderForSummary).length],['待盤點',todayOrders.filter(o=>o.status==='已完成'&&!orderHasStallCountCompleted(o)).length],...(hideOrderBatchPriceFromEmployee?[]:[['叫貨總額',price(todayTotal)]])].map(([k,v])=><div key={k}><small>{k}</small><b>{v}</b></div>)}</div>}
-        </div>
         <div className="orderTabs">{ORDER_FILTER_TAB_ORDER.map(t=><button type="button" key={t} aria-pressed={statusFilter===t} onClick={()=>setStatusFilter(t)}>{t==='所有訂單'?'未完成':t} <b>{stages.filter(v=>v===t).length}</b></button>)}</div>
-        <div className="lookup"><label><FindIcon size={16}/><input type="search" value={query} onChange={e=>search(e.target.value)} placeholder="店家、單號、商品、下單者"/></label><button type="button" aria-expanded={filterOpen} onClick={()=>showFilters(!filterOpen)}><OptionsIcon size={16}/>{filterOpen?'完成':'篩選'}</button></div>
-        <div className="scopeLine"><span>{period==='自訂'&&orderListPeriod.kind==='custom'?effectiveDateRange.from+' 至 '+effectiveDateRange.to:period} · {storeLabelFilter==='all'?'所有店家':storeLabelFilter}{activeWeekdays.length?' · 已選星期 '+activeWeekdays.length+' 天':''}</span><button type="button" onClick={reset}>重設</button></div>
+        <div className="lookup"><label><FindIcon size={16}/><input type="search" value={query} onChange={e=>search(e.target.value)} aria-label="搜尋店家、單號、商品、下單者" placeholder="搜尋店家、單號、商品、下單者"/></label><button type="button" aria-expanded={filterOpen} onClick={()=>showFilters(!filterOpen)}><OptionsIcon size={16}/>{filterOpen?'完成':'篩選'}</button></div>
+        {(filterOpen||query.trim()||period!=="不限日期"||activeWeekdays.length>0||storeLabelFilter!=="all"||storeTypeFilter!=="all")&&<div className="scopeLine"><span>{period==='自訂'&&orderListPeriod.kind==='custom'?effectiveDateRange.from+' 至 '+effectiveDateRange.to:period} · {storeLabelFilter==='all'?'所有店家':storeLabelFilter}{activeWeekdays.length?' · 已選星期 '+activeWeekdays.length+' 天':''}</span><button type="button" onClick={reset}>重設</button></div>}
         {filterOpen&&<><div className="quickDates">{['不限日期','今日','昨日','明日','本週','上週','本月','上月','自訂'].map(k=><button type="button" key={k} aria-pressed={period===k} onClick={()=>choose(k)}>{k}</button>)}</div>
 
         <div
@@ -3002,14 +2995,14 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
         </>}
       </section>
 
-      {(query.trim()||period!=="不限日期"||activeWeekdays.length>0||storeLabelFilter!=="all"||statusFilter!=="所有訂單")&&<p className="text-xs text-zinc-400">篩選只套用至列表，未完成訂單總和與總成列印仍包含所有待出貨訂單。</p>}
+      {(query.trim()||period!=="不限日期"||activeWeekdays.length>0||storeLabelFilter!=="all"||statusFilter!=="所有訂單")&&<p className="text-xs text-zinc-400">篩選只套用至列表，待出貨總和與總成列印仍包含所有待出貨訂單。</p>}
       <OpenStoreOrderSummaryPanel
         summary={openStoreOrderSummary}
         printSlips={openStoreOrderPrintSlips}
       />
 
       {userRole!=='franchisee'&&openStoreOrderPrintSlips.length>0&&<CheckGoods slips={openStoreOrderPrintSlips} adjust={isHeadquarters?adjust:undefined}/>}
-      <div className="listMode"><b>訂單列表 · {filteredOrders.length}</b><div>{['精簡','詳細'].map((label,i)=><button type="button" key={label} aria-pressed={compact===(i===0)} onClick={()=>{layout(!i);localStorage.setItem('orderDensity',i?'detail':'compact')}}>{label}</button>)}</div></div>
+      <div className="listMode"><b>訂單列表 <small>{filteredOrders.length} 筆</small></b><div>{['精簡','詳細'].map((label,i)=><button type="button" key={label} aria-pressed={compact===(i===0)} onClick={()=>{layout(!i);localStorage.setItem('orderDensity',i?'detail':'compact')}}>{label}</button>)}</div></div>
       <div className="space-y-4">
         {filteredOrders.length === 0 && (
           <div className="rounded-2xl border border-dashed border-zinc-700 bg-zinc-900/30 px-6 py-12 text-center text-sm text-zinc-500">
@@ -3842,8 +3835,6 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
             下一頁
           </button>
         </nav>
-      ) : filteredOrders.length > 0 ? (
-        <p className="text-center text-xs text-zinc-600 tabular-nums">共 {filteredOrders.length} 筆</p>
       ) : null}
 
       {pickingOrderId && pickingDockSummary && (
