@@ -20,6 +20,7 @@ export function resolveFranchiseeRetailOwnerUserId(explicitOwnerId?: string): st
 }
 
 export type DataScopeContext = {
+  orderScopeMissing?: boolean;
   isAdmin: boolean;
   scopeId: string;
   userId: string;
@@ -63,7 +64,9 @@ export function getDataScopeContext(): DataScopeContext {
     return { isAdmin: false, scopeId, userId: s.userId, role: 'franchisee' };
   }
   if (role === 'employee') {
-    return { isAdmin: false, scopeId, userId: s.userId, role: 'employee' };
+    const assigned = u?.employeeOrgType === 'hq' ||
+      (u?.employeeOrgType === 'franchisee' && !!u.parentFranchiseeUserId?.trim());
+    return { isAdmin: false, scopeId, userId: s.userId, role: 'employee', ...(!assigned ? {orderScopeMissing:true} : {}) };
   }
   return { isAdmin: false, scopeId: HQ_SCOPE_ID, userId: s.userId, role: 'unknown' };
 }
