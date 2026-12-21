@@ -1,3 +1,5 @@
+import {Log as QtyLog} from '../QtyLog'
+import {record as recordQty} from '../lib/qtyAudit'
 import Thumb,{Manual} from '../Thumb'
 import { useCallback, useEffect, useMemo, useRef, useState, type SyntheticEvent } from 'react';
 import {
@@ -752,8 +754,14 @@ export default function StallInventory({ userRole }: { userRole: UserRole }) {
         <progress max={carried.length||1} value={done}/>
         <button type="button" className="thumbLaunch" onClick={beginCount} disabled={!viewOrder}><ClipboardList size={19}/>{!carried.length?'帶入訂單並開始盤點':filled?'查看或修改盤點':'繼續盤點 · 還有 '+left+' 項'}</button>
         <button className="manualEntry" type="button" disabled={!viewOrder} onClick={()=>{if(!carried.length)onImportFromOrders();setManual(true)}}>逐項明細與手動調整 <span>›</span></button>
-        {manual&&viewOrder&&<Manual rows={rows} label={resolveOrderStoreLabel(viewOrder)+' · '+stallBasisYmd.slice(5)} save={countSave} out={(id,n)=>setLine(id,'out',n)} close={()=>{if(filled)countSave(rows.filter(x=>x.c.out===0&&x.c.remainUnfilled).map(x=>x.item.id),'0');setManual(false)}} review={review}/>}
-        {estimatedRows.length>0&&<small>其中 {estimatedRows.length} 項為估算</small>}
+        {manual&&viewOrder&&<Manual rows={rows} label={resolveOrderStoreLabel(viewOrder)+' · '+stallBasisYmd.slice(5)} save={countSave} out={(id,n)=>{
+          const r=rows.find(x=>x.item.id===id)
+          if(!r||draftOwner!==getWorkDraftOwnerKey())throw Error('登入已切換')
+          if(r.c.out===Number(n))return
+          recordQty(viewOrder.id,'帶出草稿',[{product:id,name:r.item.name,unit:r.item.pieceUnit,before:r.c.out,after:Number(n),price:estimatedRetailPerPackage(r.item)}])
+          setLine(id,'out',n)
+        }} close={()=>{if(filled)countSave(rows.filter(x=>x.c.out===0&&x.c.remainUnfilled).map(x=>x.item.id),'0');setManual(false)}} review={review}/>}
+        <QtyLog order={viewOrderId}/>{estimatedRows.length>0&&<small>其中 {estimatedRows.length} 項為估算</small>}
       </div>
       <div className="homeCard balance" role="region" aria-label="盤點彙總">
         <section>

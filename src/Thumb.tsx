@@ -114,7 +114,7 @@ export function Manual({rows,save,close,label,out}:Props&{out:(id:string,n:strin
  const invalid=r&&(field==='帶出'?(v===''||Number(v)<r.c.remain):Number(v)>r.c.out)
  function commit(){
   if(!r||invalid)return
-  if(field==='帶出')out(id,String(Number(v)))
+  if(field==='帶出'){try{out(id,String(Number(v)))}catch{warn('異動紀錄儲存失敗，數量未變更');return}}
   else save([id],v===''?'':String(Number(v)),v!==''&&Number(v)===0?r.line.soldAt:undefined)
   pick('')
  }

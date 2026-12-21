@@ -1,3 +1,4 @@
+import {Log as QtyLog} from '../QtyLog'
 import {dueRow} from '../lib/dues'
 import Dues from '../Dues'
 import {prepareAdjustment,type AdjustConfig} from '../AdjustPick'
@@ -2512,7 +2513,7 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
     async (orderId: string, lines: OrderHistoryLine[]): Promise<UpdateEditableOrderLinesResult> => {
       const raw = rawList.find((o) => o.id === orderId);
       const linesForSave = raw ? buildPickingPersistLines(raw, lines) : lines;
-      const res = await ordersApi.updateEditableOrderLinesById(orderId, linesForSave, pickingStorageUpdatedAtRef.current);
+      const res = await ordersApi.updateEditableOrderLinesById(orderId, linesForSave, pickingStorageUpdatedAtRef.current,true);
       if (res.ok === false) {
         setPickingError(pickingErrorMessage(res));
         setPickingPersistStatus('error');
@@ -3089,7 +3090,7 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
               </button>}
               {isExpanded&&<div className="inlineOrder" id={'detail-'+order.id}>
               {userRole==='franchisee'&&order.status!=='已取消'&&!stallLocked&&expandedOrderDetail&&!isPickingThis&&<Receive id={order.id} lines={expandedOrderDetail.printLines} adjust={raw&&canAdjust(raw)?{...adjust,orders:[raw]}:undefined}/>}
-              <details className="orderMeta"><summary>訂單資料與金額明細</summary>
+              <QtyLog order={order.id}/><details className="orderMeta"><summary>訂單資料與金額明細</summary>
               {/* Order Header / Summary：左側＋金額可點展開；刪除鈕僅超級管理員，浮在右上角 */}
               <div
                 className={cn(
