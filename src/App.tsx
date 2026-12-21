@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import {watchStandaloneFrame} from './lib/standaloneFrame';
 import './interface.css';
 import { getDefaultMainNavIdsForRole } from './lib/sidebarNavConfig';
 import {LayoutDashboard,ShoppingBasket,ClipboardList,Boxes,Menu,Wallet} from 'lucide-react';
@@ -66,6 +67,7 @@ const shortcuts = [
 ] as const;
 
 export default function App() {
+  useEffect(watchStandaloneFrame, []);
   useEffect(() => {
     document.documentElement.classList.add('dk');
     return () => document.documentElement.classList.remove('dk');
@@ -294,7 +296,7 @@ export default function App() {
 
   return (
     <GlobalErrorReporter currentView={currentView} loginId={session.loginId}>
-      <div className="flex h-[100dvh] max-h-[100dvh] min-h-0 bg-ds-root font-sans text-ds-primary overflow-hidden selection:bg-amber-600/30">
+      <div className="dk-shell flex h-[100dvh] max-h-[100dvh] min-h-0 bg-ds-root font-sans text-ds-primary overflow-hidden selection:bg-amber-600/30">
       <Sidebar
         currentView={currentView}
         setCurrentView={setCurrentView}

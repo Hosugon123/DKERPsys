@@ -177,3 +177,14 @@ html.dk .uio-touch-host:has(~ .rail){padding-bottom:10px}
 .dk .uio-touch-host:has([data-view="procurement"]){scroll-padding-block:8px 115px}
 .dk [data-view="procurement"]{padding-bottom:0}
 }
+
+/* Anchor the installed app to both viewport edges instead of capping it at 100dvh. */
+@media screen and (display-mode: standalone) and (max-width:767px) and (orientation:portrait) {
+  html.dk .dk-shell:has(.studio.rail) {
+    position:fixed;
+    inset:0;
+    height:auto;
+    max-height:none;
+    min-height:var(--dk-standalone-height,0px);
+  }
+}
