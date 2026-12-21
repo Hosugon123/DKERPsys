@@ -1,0 +1,3 @@
+api/
+.env*
+src/services/syncTransportApi.test.ts
