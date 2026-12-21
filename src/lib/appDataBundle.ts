@@ -15,6 +15,7 @@ export const DONGSHAN_APP_ID = 'dongshan-ya-to';
 
 /** 納入備份之 localStorage 鍵（與各 *Storage 模組一致） */
 export const DONGSHAN_EXPORT_STORAGE_KEYS = [
+  'dongshan_quantity_audit_v1',
   'dongshan_accounting_ledger_v1',
   'dongshan_order_history_v1',
   'dongshan_franchise_mgmt_orders_v1',
@@ -242,6 +243,12 @@ export function mergeDongshanBundlesLocalWinsDirty(
 
   for (const k of DONGSHAN_EXPORT_STORAGE_KEYS) {
     if (k === 'dongshan_deleted_order_ids_v1') continue;
+    if(k==='dongshan_quantity_audit_v1' && dirty.has(k)){
+      const entries = new Map<string,{id:string}>()
+      for(const raw of [local.keys?.[k],cloud.keys?.[k]])for(const e of JSON.parse(raw||'[]'))entries.set(e.id,e)
+      keys[k]=JSON.stringify([...entries.values()])
+      continue
+    }
     if (isMultiDeviceRecordMergeKey(k)) {
       let merged = mergeStorageKeyRecords(k, local.keys?.[k], cloud.keys?.[k]);
       if (

@@ -1,3 +1,4 @@
+import { preserveQuantityAudit } from '../server/quantityAudit.mjs';
 import { createClient } from 'redis';
 import { randomUUID } from 'node:crypto';
 import { decodeSyncRequest, encodeSyncResponse, SYNC_ENCODING } from '../server/syncTransport.js';
@@ -361,6 +362,10 @@ export default async function handler(req, res) {
         storedBundle.keys.dongshan_data_archives_v1 = cloudBundle.keys.dongshan_data_archives_v1;
       }
 
+      try { preserveQuantityAudit(storedBundle, cloudBundle); } catch {
+        statusCode = 422;
+        return res.status(422).json({ok:false,error:'quantity_audit_invalid',requestId,message:'無法核對異動帳號或訂單店別，雲端未儲存，請重新同步並核對。'});
+      }
       stage = 'carry_allocation_validation';
       const carryConflict = findCarryOverallocation(storedBundle, cloudBundle);
       if (carryConflict) {
@@ -398,3 +403,4 @@ export default async function handler(req, res) {
     if (!res.headersSent) perf.finish(res, statusCode);
   }
 }
+

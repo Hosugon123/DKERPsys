@@ -1,3 +1,4 @@
+import {Log as QtyLog} from '../QtyLog'
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { Archive, Download, RotateCcw, Upload, AlertTriangle, CheckCircle2, Database } from 'lucide-react';
 import type { UserRole } from './Orders';
@@ -252,7 +253,7 @@ export default function DataHub({ userRole }: { userRole: UserRole }) {
         <h2 className="text-3xl font-bold tracking-tight flex items-center gap-2">
           <Database className="text-amber-500 shrink-0" size={28} />
           數據中心
-        </h2>
+        </h2><QtyLog center/>
       </div>
 
       <div className="rounded-2xl border border-amber-900/25 bg-amber-950/20 px-4 py-3 flex gap-3 text-sm text-amber-200/90">
@@ -421,3 +422,4 @@ export default function DataHub({ userRole }: { userRole: UserRole }) {
     </div>
   );
 }
+
