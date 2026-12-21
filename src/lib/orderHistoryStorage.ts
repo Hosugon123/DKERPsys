@@ -414,29 +414,22 @@ function canAccessOrder(
   if (ctx.isAdmin) return true;
   const declared = row.scopeId?.trim();
   const effectiveScope = declared || inferScopeIdFromActorUserId(row.actorUserId);
+  if (ctx.role === 'employee') {
+    if (ctx.orderScopeMissing || !ctx.userId || !effectiveScope) return false;
+    if (ctx.scopeId === HQ_SCOPE_ID && 'actorRole' in row && row.actorRole === 'franchisee') return false;
+  }
   if (effectiveScope) return effectiveScope === ctx.scopeId;
   if (row.actorUserId) return row.actorUserId === ctx.userId;
   // 舊資料（尚未有 scope/actor）預設視為總部資料，直營帳號可讀取
   return ctx.scopeId === HQ_SCOPE_ID;
 }
 
-/**
- * 訂單管理／批貨後列表：總部直營員工需看見加盟主叫貨單（出貨作業），
- * 否則僅能看見 scope:hq 內單據會「加盟主昨晚下單、白天總部看不到」。
- */
+/** 訂單列表、盤點和出貨使用相同的店別權限。 */
 export function canAccessOrderInManagementList(
   row: Pick<OrderHistoryEntry, 'scopeId' | 'actorUserId' | 'actorRole'>,
   ctx: ReturnType<typeof getDataScopeContext> = getDataScopeContext(),
 ): boolean {
-  if (canAccessOrder(row, ctx)) return true;
-  if (
-    ctx.role === 'employee' &&
-    ctx.scopeId === HQ_SCOPE_ID &&
-    row.actorRole === 'franchisee'
-  ) {
-    return true;
-  }
-  return false;
+  return canAccessOrder(row, ctx);
 }
 
 /** 目前登入身分是否可讀取該筆訂單（盤點／叫貨扣庫／列表共用） */

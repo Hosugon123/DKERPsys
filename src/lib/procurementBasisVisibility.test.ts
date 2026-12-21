@@ -115,11 +115,11 @@ describe('procurement basis visibility', () => {
     );
   });
 
-  it('直營員工訂單管理仍可見加盟單，但批貨扣餘僅能選直營盤點單', () => {
+  it('直營員工訂單管理與批貨扣餘都只可見直營盤點單', () => {
     const all = listOrdersWithStallCountCompleted();
     const scoped = all.filter((o) => orderMatchesProcurementSoldReferenceScope(o));
 
-    expect(all.some((o) => o.id === FRANCHISE_ORDER_ID)).toBe(true);
+    expect(all.some((o) => o.id === FRANCHISE_ORDER_ID)).toBe(false);
     expect(scoped.some((o) => o.id === FRANCHISE_ORDER_ID)).toBe(false);
     expect(scoped.some((o) => o.id === HQ_ORDER_ID)).toBe(true);
   });

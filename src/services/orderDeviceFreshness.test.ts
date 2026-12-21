@@ -56,6 +56,13 @@ it.each(['dk002', 'dk003', 'dk004'])('imports the owner-adjusted procurement qua
     localStorage.clear(); seedUsers();
     writeSession({ userId: viewer.id, loginId: viewer.loginId, role: viewer.role as 'admin' | 'employee' | 'franchisee' });
     localStorage.setItem('dongshan_order_history_v1', JSON.stringify([original]));
+    if (viewer.id === 'hq-employee') {
+      expect(orders.loadOrderHistory()).toHaveLength(0);
+      expect(await refreshRemoteBundleNow()).toBe(true);
+      expect(orders.loadOrderHistory()).toHaveLength(0);
+      expect(orders.listOrdersWithStallCountCompleted()).toHaveLength(0);
+      continue;
+    }
     expect(orders.loadOrderHistory()[0].totalAmount).toBe(9132);
     expect(await refreshRemoteBundleNow()).toBe(true);
     const visible = orders.loadOrderHistory()[0];
