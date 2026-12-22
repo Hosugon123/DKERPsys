@@ -1,0 +1,31 @@
+const spec=JSON.parse(Buffer.from('eyJzcmMvbGliL3N0YWxsTWF0aC50cyI6IFtbWzIyMCwgMSwgWyIgIHJldHVybiBNYXRoLm1pbihQUk9DVVJFTUVOVF9RVFlfTUFYLCBNYXRoLnJvdW5kKG4gKiAxMDAwKSAvIDEwMDApO1xuIl1dLCBbMTgyLCAxLCBbIiAgb3B0cz86IHsgdW5pdEJhc2lzPzogU3RhbGxMaW5lVW5pdEJhc2lzIH1cbiJdXSwgWzE4MCwgMSwgWyIgIGdldEl0ZW06IChpZDogc3RyaW5nKSA9PiBTdXBwbHlJdGVtIHwgdW5kZWZpbmVkLFxuIl1dLCBbMTcwLCAxLCBbIiAgcmV0dXJuIHJvdW5kZWQudG9GaXhlZCgzKS5yZXBsYWNlKC9cXC4/MCskLywgJycpO1xuIl1dLCBbMTY4LCAxLCBbIiAgY29uc3Qgcm91bmRlZCA9IE1hdGgucm91bmQobiAqIDEwMDApIC8gMTAwMDtcbiJdXSwgWzE2MCwgMiwgWyIgIGdldE91dFJlbWFpbjogKGlkOiBzdHJpbmcpID0+IHsgb3V0OiBzdHJpbmc7IHJlbWFpbjogc3RyaW5nIH0sXG4iLCAiICBnZXRJdGVtOiAoaWQ6IHN0cmluZykgPT4gU3VwcGx5SXRlbSB8IHVuZGVmaW5lZFxuIl1dLCBbMTIzLCAzLCBbIiAgZ2V0T3V0UmVtYWluOiAoaWQ6IHN0cmluZykgPT4geyBvdXQ6IHN0cmluZzsgcmVtYWluOiBzdHJpbmcgfSxcbiIsICIgIGdldEl0ZW06IChpZDogc3RyaW5nKSA9PiBTdXBwbHlJdGVtIHwgdW5kZWZpbmVkLFxuIiwgIiAgb3B0cz86IHsgdW5pdEJhc2lzPzogU3RhbGxMaW5lVW5pdEJhc2lzIH1cbiJdXSwgWzc1LCAxLCBbIiAgb3B0cz86IHsgdW5pdEJhc2lzPzogU3RhbGxMaW5lVW5pdEJhc2lzIH1cbiJdXSwgWzcsIDYsIFtdXV0sICI1ZWYxM2RlOTc2NjE0MjUzMzlhZjYyZjM3OTgwZjRlMzNmYjViZWVkIl0sICJzcmMvbGliL3N1cHBseUNhdGFsb2cudHMiOiBbW1szNzYsIDIsIFtdXSwgWzMyMywgMSwgWyIgIHJldHVybiBNYXRoLnJvdW5kKG4gKiAxMDApIC8gMTAwO1xuIl1dLCBbMzAxLCAxLCBbIiAgcmV0dXJuIE1hdGgucm91bmQoaXRlbS5ocUNvc3RQZXJQaWVjZSAqIGl0ZW0ucGllY2VzUGVyUGFja2FnZSAqIDEwMCkgLyAxMDA7XG4iXV0sIFsyNDAsIDEsIFsiICAgIHJldHVybiB7IC4uLml0ZW0sIHJldGFpbFBlclBpZWNlOiBNYXRoLm1pbigxXzAwMF8wMDAsIE1hdGgucm91bmQoby5yZXRhaWxQZXJQaWVjZSAqIDEwMCkgLyAxMDApIH07XG4iXV0sIFsyMjYsIDEsIFsiICAgICAgcmV0dXJuIHsgLi4uaXRlbSwgcmV0YWlsUGVyUGllY2U6IE1hdGgubWluKDFfMDAwXzAwMCwgTWF0aC5yb3VuZCh2ICogMTAwKSAvIDEwMCkgfTtcbiJdXSwgWzE2OSwgMSwgWyIgICAgICBocUNvc3RQZXJQaWVjZTogTWF0aC5taW4oMV8wMDBfMDAwLCBNYXRoLnJvdW5kKG8uaHFDb3N0UGVyUGllY2UgKiAxMDApIC8gMTAwKSxcbiJdXSwgWzE0MCwgMSwgWyIgICAgICAgID8gTWF0aC5taW4oMV8wMDBfMDAwLCBNYXRoLnJvdW5kKG8ucHJpY2VQZXJQaWVjZSAqIDEwMCkgLyAxMDApXG4iXV1dLCAiY2FlZmMxYzMxYWU5NzRkYTU1MWQwMDczYzZhMTg5ODY4ZTdhMjE2YSJdLCAic3JjL3ZpZXdzL1N0YWxsSW52ZW50b3J5LnRzeCI6IFtbWzg2LCAwLCBbImNvbnN0IFNUQUxMX1FUWV9ST1cgPSAnaW5saW5lLWZsZXggaXRlbXMtY2VudGVyIGp1c3RpZnktY2VudGVyIGdhcC0wLjUgZmxleC1ub3dyYXAnO1xuIl1dLCBbODQsIDAsIFsiY29uc3QgU1RBTExfUVRZX1NURVBfQlROID1cbiIsICIgICdpbmxpbmUtZmxleCBzaHJpbmstMCBpdGVtcy1jZW50ZXIganVzdGlmeS1jZW50ZXIgaC05IHctOSByb3VuZGVkIGJvcmRlciBib3JkZXItemluYy02MDAgdGV4dC1hbWJlci01MDAgbGVhZGluZy1ub3JtYWwgaG92ZXI6YmctemluYy04MDAgZGlzYWJsZWQ6b3BhY2l0eS0zMCBkaXNhYmxlZDpjdXJzb3Itbm90LWFsbG93ZWQnO1xuIl1dXSwgIjhlZGYwN2RkYmJhNzQ1NmRiZGI5NTdkZDdiNGY1ZjZhNmFmZmM1NDEiXSwgInNyYy9hcHB0aHVtYi50ZXN0LnRzIjogW1tbNiwgMCwgWyJpbXBvcnQge3JlYWRTZXNzaW9ufSBmcm9tICcuL2xpYi9hdXRoU2Vzc2lvbidcbiJdXV0sICJhMTQwOGIyM2I0MWU0Njg0M2Q5OTBiMTAwZjQ2ZWY2ZGNlYTMyYTRmIl0sICJzcmMvbGliL2Nyb3NzTW9kdWxlRGF0YUludGVncml0eS50ZXN0LnRzIjogW1tbOCwgMCwgWyIgIGxvYWRPcmRlckhpc3RvcnksXG4iXV1dLCAiMzQxYzljMWE3Y2JjNmM1ZTY5ODZjNTE1YTcwN2NmYWY5YmUxNDY4OCJdfQ==','base64').toString())
+const fs=require('fs'),crypto=require('crypto'),assert=require('assert/strict'),{execSync}=require('child_process')
+const run=c=>execSync(c,{stdio:'inherit'})
+const inputs={}
+for(const [file,[ops,hash]] of Object.entries(spec)){
+ const src=inputs[file]=fs.readFileSync(file,'utf8'),rows=src.match(/[^\n]*\n|[^\n]+$/g)
+ for(const [at,count,lines] of ops)rows.splice(at,count,...lines)
+ const text=rows.join('')
+ assert.equal(crypto.createHash('sha1').update('blob '+Buffer.byteLength(text)+'\0'+text).digest('hex'),hash,file)
+ fs.writeFileSync(file,text)
+}
+function build(){
+ run('npm run build > /tmp/lean-build.log')
+ const out={}
+ for(const name of fs.readdirSync('dist',{recursive:true}).sort()){
+  const f='dist/'+name
+  if(!fs.statSync(f).isFile())continue
+  let bytes=fs.readFileSync(f)
+  if(name==='build-version.json'){const meta=JSON.parse(bytes);delete meta.builtAt;bytes=JSON.stringify(meta)}
+  out[name]=crypto.createHash('sha256').update(bytes).digest('hex')
+ }
+ return out
+}
+const before=build()
+for(const [file,data] of Object.entries(inputs))fs.writeFileSync(file,data)
+const after=build()
+assert.deepEqual(after,before)
+console.log('ARTIFACTS_MATCH',Object.keys(after).length)
+run('node tools/locate.cjs saveStallEdit && node tools/locate.cjs preserveQuantityAudit')
+run('npm run lint && node --test server/quantityAudit.test.mjs')
+run('VITE_STORAGE_MODE=localStorage npm test')
