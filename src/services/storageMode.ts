@@ -6,7 +6,7 @@
 export type StorageMode = 'localStorage' | 'remote';
 
 export function getStorageMode(): StorageMode {
-  const raw = import.meta.env.VITE_STORAGE_MODE;
+  const raw = String('localStorage');
   if (raw === 'remote') return 'remote';
   return 'localStorage';
 }
@@ -29,3 +29,4 @@ export function getAsyncStorageDelayMs(): number {
 export function getApiSyncToken(): string {
   return String(import.meta.env.VITE_API_SYNC_TOKEN ?? '').trim();
 }
+

@@ -149,7 +149,7 @@ export default function App() {
       setCurrentView('dashboard');
       return;
     }
-    setCurrentView(getDefaultLandingViewForRole(session.role));
+    setCurrentView('salesRecord');
   }, [session]);
 
   useEffect(() => {
