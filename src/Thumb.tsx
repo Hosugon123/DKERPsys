@@ -119,7 +119,7 @@ export function Manual({rows,save,close,label,out}:Props&{out:(id:string,n:strin
   pick('')
  }
  return createPortal(<div className="thumb manual" role="dialog" aria-modal="true" aria-label="逐項明細與手動調整">
- <div className="thumbHead"><button onClick={close} aria-label="回主盤點頁"><ChevronLeft/></button><div><b>手動調整</b><small>{label}</small></div><strong>{active.length-pending.length} / {active.length}<small>已盤項目</small></strong></div>
+ <div className="thumbHead"><button onClick={close} aria-label="返回明細"><ChevronLeft/></button><div><b>手動調整</b><small>{label}</small></div><strong>{active.length-pending.length} / {active.length}<small>已盤項目</small></strong></div>
  <div className="thumbTabs">{['已帶出','只看未盤','全部商品'].map((t,i)=><button key={t} aria-pressed={i===(all?2:only?1:0)} onClick={()=>{filter(i===1);showAll(i===2);pick('')}}>{t}</button>)}</div>
  <div className="manualCols"><span>商品</span><span>帶出</span><span>剩餘</span></div>
  <div className="thumbList" ref={ref}>
@@ -129,7 +129,8 @@ export function Manual({rows,save,close,label,out}:Props&{out:(id:string,n:strin
  {!(all?rows:only?pending:active).length&&<div className="thumbFocus">{only?'沒有未盤商品':'可從「全部商品」新增帶出數量'}</div>}</div>
  {r?<div className="thumbPad"><div className="thumbValue"><button onClick={()=>pick('')}>取消</button><b><small>修改{field}</small>{r.item.name}</b><strong>{v||'—'} {r.item.pieceUnit}</strong></div>
  {warning&&<div role="alert">{warning}</div>}<Keys write={write}/><div className="thumbActions"><button className="primary" disabled={!!invalid} onClick={commit}>{field==='剩餘'&&!v?'改為未盤':'確認修改'+field}</button></div></div>
- :<div className="thumbFoot"><small>點數字調整，確認後存入草稿</small><div className="thumbActions"><button className="primary" onClick={close}>回主盤點頁</button></div></div>}
+ :<div className="thumbFoot"><small>點數字調整，確認後存入草稿</small><div className="thumbActions"><button className="primary" onClick={close}>返回明細</button></div></div>}
  </div>,document.body)
 }
+
 

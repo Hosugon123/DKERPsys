@@ -23,7 +23,7 @@ export function Log({order,center=false}:{order?:string,center?:boolean}){
  {e.changes.map((c,i)=>{
  const effect=Math.round((c.after-c.before)*c.price*100)/100
  return <div key={i}><p>{c.name}　<strong>{fmt(c.before)} → {fmt(c.after)} {c.unit}</strong></p>
- {(e.source==='帶出草稿'||role!=='employee')&&<small>{e.source==='帶出草稿'?'剩餘不變時，應繳預估':'叫貨金額'} {effect>0?'+':effect<0?'−':''}${fmt(Math.abs(effect))} · 單價 ${fmt(c.price)}</small>}</div>})}</article>)}</div></details>
+ {(e.source!=='訂單已儲存'||role!=='employee')&&<small>{e.source!=='訂單已儲存'?'剩餘不變時，應繳預估':'叫貨金額'} {effect>0?'+':effect<0?'−':''}${fmt(Math.abs(effect))} · 單價 ${fmt(c.price)}</small>}</div>})}</article>)}</div></details>
 }
 export function Alerts(){
  const [entries,set]=useState<Entry[]>([])

@@ -20,7 +20,7 @@ export function preserveQuantityAudit(next,previous){
    const scope=order?.scopeId?.trim()||scopeFor(users.find(x=>x.id===order?.actorUserId))
    if(!u||!order||!scope||scope!==e.scope||(u.role!=='admin'&&scopeFor(u)!==scope)||
       typeof e.id!=='string'||!e.id||ids.has(e.id)||!Number.isFinite(Date.parse(e.at))||
-      !['帶出草稿','訂單已儲存'].includes(e.source)||typeof e.store!=='string'||
+      !['帶出草稿','訂單已儲存','銷售更正'].includes(e.source)||typeof e.store!=='string'||
       !Array.isArray(e.changes)||!e.changes.length||e.changes.some(c=>typeof c.name!=='string'||typeof c.unit!=='string'||c.before===c.after||![c.before,c.after,c.price].every(Number.isFinite)))throw Error('invalid audit')
    ids.add(e.id)
    entries.push({...e,account:u.loginId||u.id,by:u.name||u.loginId||u.id,receivedAt:new Date().toISOString()})

@@ -4,7 +4,7 @@ import {listSystemUsers} from './systemUsersStorage'
 import {readMergedOrderByIdFromStores,orderMatchesSessionScope,resolveOrderDataScopeId,type OrderHistoryLine} from './orderHistoryStorage'
 import {resolveOrderStoreLabel} from './orderStoreLabel'
 export type Change={product:string,name:string,unit:string,before:number,after:number,price:number}
-export type Entry={id:string,order:string,scope:string,store:string,by:string,account:string,user:string,at:string,source:'帶出草稿'|'訂單已儲存',changes:Change[]}
+export type Entry={id:string,order:string,scope:string,store:string,by:string,account:string,user:string,at:string,source:'帶出草稿'|'銷售更正'|'訂單已儲存',changes:Change[]}
 import {queueRemoteStorageKeysForPush} from '../services/remoteSyncHub'
 export const auditKey='dongshan_quantity_audit_v1'
 export const notice='dk-quantity-logged'
