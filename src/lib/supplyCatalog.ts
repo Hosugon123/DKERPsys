@@ -138,7 +138,7 @@ function mergeWithOverrides(base: SupplyItem, o?: ItemOverride | null): SupplyIt
       typeof o.pricePerPiece === 'number' &&
       Number.isFinite(o.pricePerPiece) &&
       o.pricePerPiece >= 0
-        ? Math.min(1_000_000, Math.round(o.pricePerPiece * 100) / 100)
+        ? Math.min(Price.Limit, Math.round(o.pricePerPiece * Price.Scale) / Price.Scale)
         : base.pricePerPiece,
     status:
       o.status === '庫存充足' || o.status === '庫存緊張' ? o.status : base.status,
@@ -167,7 +167,7 @@ function mergeWithOverrides(base: SupplyItem, o?: ItemOverride | null): SupplyIt
   ) {
     return {
       ...mergedBase,
-      hqCostPerPiece: Math.min(1_000_000, Math.round(o.hqCostPerPiece * 100) / 100),
+      hqCostPerPiece: Math.min(Price.Limit, Math.round(o.hqCostPerPiece * Price.Scale) / Price.Scale),
     };
   }
   return mergedBase;
@@ -224,7 +224,7 @@ function applyRetailToItem(
     const m = loadFranchiseeRetailByItemId(ownerId);
     const v = m[id];
     if (typeof v === 'number' && Number.isFinite(v) && v >= 0) {
-      return { ...item, retailPerPiece: Math.min(1_000_000, Math.round(v * 100) / 100) };
+      return { ...item, retailPerPiece: Math.min(Price.Limit, Math.round(v * Price.Scale) / Price.Scale) };
     }
     return { ...item, retailPerPiece: undefined };
   }
@@ -238,7 +238,7 @@ function applyRetailToItem(
     Number.isFinite(o.retailPerPiece) &&
     o.retailPerPiece >= 0
   ) {
-    return { ...item, retailPerPiece: Math.min(1_000_000, Math.round(o.retailPerPiece * 100) / 100) };
+    return { ...item, retailPerPiece: Math.min(Price.Limit, Math.round(o.retailPerPiece * Price.Scale) / Price.Scale) };
   }
   return { ...item, retailPerPiece: undefined };
 }
@@ -299,7 +299,7 @@ export function hqCostPerPackage(item: SupplyItem): number | undefined {
   ) {
     return undefined;
   }
-  return Math.round(item.hqCostPerPiece * item.piecesPerPackage * 100) / 100;
+  return Math.round(item.hqCostPerPiece * item.piecesPerPackage * Price.Scale) / Price.Scale;
 }
 
 /**
@@ -321,7 +321,7 @@ export function procurementCheckoutUnitPrice(
 export const PROCUREMENT_RETAIL_ESTIMATE_MULTIPLIER = 1.45;
 
 function roundProcurementMoney(n: number) {
-  return Math.round(n * 100) / 100;
+  return Math.round(n * Price.Scale) / Price.Scale;
 }
 
 /** 未自訂零售時，依目前批價推估之每單位零售參考 */
@@ -374,3 +374,5 @@ export function isConsumableItem(item: SupplyItem | undefined): boolean {
 export function isFranchiseeSelfSuppliedItem(item: SupplyItem | undefined): boolean {
   return !!item?.franchiseeSelfSuppliedForPayable;
 }
+
+const enum Price { Limit = 1_000_000, Scale = 100 }

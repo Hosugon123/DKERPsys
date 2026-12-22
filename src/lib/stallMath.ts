@@ -6,6 +6,12 @@ export type StallLineUnitBasis = 'wholesale' | 'retail';
 
 export type StallRemainSource = 'estimated' | 'counted';
 
+type StallPriceOptions = { unitBasis?: StallLineUnitBasis };
+type StallLineReader = (id: string) => { out: string; remain: string };
+type SupplyLookup = (id: string) => SupplyItem | undefined;
+
+const enum Quantity { Scale = 1000, Digits = 3 }
+
 function unitPricePerPackage(item: SupplyItem, basis: StallLineUnitBasis): number {
   return basis === 'retail' ? estimatedRetailPerPackage(item) : pricePerPackage(item);
 }
@@ -67,7 +73,7 @@ export function computeLine(
   outS: string,
   remainS: string,
   item: SupplyItem,
-  opts?: { unitBasis?: StallLineUnitBasis }
+  opts?: StallPriceOptions
 ): LineComputed {
   const basis = opts?.unitBasis ?? 'wholesale';
   const out = num(outS);
@@ -115,9 +121,9 @@ export type StallKpiSplit = {
 
 export function aggregateStallKpis(
   itemIds: string[],
-  getOutRemain: (id: string) => { out: string; remain: string },
-  getItem: (id: string) => SupplyItem | undefined,
-  opts?: { unitBasis?: StallLineUnitBasis }
+  getOutRemain: StallLineReader,
+  getItem: SupplyLookup,
+  opts?: StallPriceOptions
 ): StallKpiSplit {
   const basis = opts?.unitBasis ?? 'wholesale';
   const retail: DayKpis = { estTotal: 0, remGoodsValue: 0, shouldRevenue: 0, soldAtRetail: 0 };
@@ -152,17 +158,17 @@ export function aggregateStallKpis(
  */
 export function aggregateDayKpis(
   itemIds: string[],
-  getOutRemain: (id: string) => { out: string; remain: string },
-  getItem: (id: string) => SupplyItem | undefined
+  getOutRemain: StallLineReader,
+  getItem: SupplyLookup
 ): DayKpis {
   return aggregateStallKpis(itemIds, getOutRemain, getItem).retail;
 }
 
 function formatEstimatedStallQty(n: number): string {
   if (!Number.isFinite(n) || n <= 0) return '0';
-  const rounded = Math.round(n * 1000) / 1000;
+  const rounded = Math.round(n * Quantity.Scale) / Quantity.Scale;
   if (Number.isInteger(rounded)) return String(rounded);
-  return rounded.toFixed(3).replace(/\.?0+$/, '');
+  return rounded.toFixed(Quantity.Digits).replace(/\.?0+$/, '');
 }
 
 /**
@@ -172,9 +178,9 @@ function formatEstimatedStallQty(n: number): string {
 export function estimateStallRemainLinesFromRevenue(
   itemIds: string[],
   getOutRemain: (id: string) => { out: string; remain: string; remainSource?: StallRemainSource },
-  getItem: (id: string) => SupplyItem | undefined,
+  getItem: SupplyLookup,
   actualRevenue: number,
-  opts?: { unitBasis?: StallLineUnitBasis }
+  opts?: StallPriceOptions
 ): Record<string, string> {
   const basis = opts?.unitBasis ?? 'retail';
   const rows = itemIds
@@ -212,5 +218,5 @@ export const PROCUREMENT_QTY_MAX = 99_999;
 
 export function roundProcurementQty(n: number): number {
   if (!Number.isFinite(n) || n <= 0) return 0;
-  return Math.min(PROCUREMENT_QTY_MAX, Math.round(n * 1000) / 1000);
+  return Math.min(PROCUREMENT_QTY_MAX, Math.round(n * Quantity.Scale) / Quantity.Scale);
 }

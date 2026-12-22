@@ -6,7 +6,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   appendProcurementOrderEntry,
   deleteOrderByIdFromAnyStore,
-  loadOrderHistory,
   listOrdersWithStallCountCompleted,
   readMergedOrderByIdFromStores,
   setOrderStallCountStamp,

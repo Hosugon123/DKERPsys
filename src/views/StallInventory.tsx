@@ -82,11 +82,8 @@ function formatStallBumpedValue(n: number): string {
 }
 
 /** 盤點表數量步進：固定高度，避免 table 列等高把輸入框垂直拉長變形 */
-const STALL_QTY_STEP_BTN =
-  'inline-flex shrink-0 items-center justify-center h-9 w-9 rounded border border-zinc-600 text-amber-500 leading-normal hover:bg-zinc-800 disabled:opacity-30 disabled:cursor-not-allowed';
 const STALL_QTY_STEP_INPUT =
   'shrink-0 h-9 w-10 sm:w-12 box-border rounded border border-zinc-700 bg-zinc-900/80 px-1 text-center text-sm font-mono tabular-nums leading-normal';
-const STALL_QTY_ROW = 'inline-flex items-center justify-center gap-0.5 flex-nowrap';
 
 type StallInventoryWorkDraft = {
   /** 盤點營業日（與所選訂單 orderDateYmd 一致） */

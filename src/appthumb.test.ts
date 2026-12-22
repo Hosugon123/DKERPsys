@@ -4,7 +4,6 @@ import {act,createElement} from 'react'
 import {createRoot} from 'react-dom/client'
 import {init} from './quantity.fixture'
 import Stall from './App'
-import {readSession} from './lib/authSession'
 Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true,ResizeObserver:class{observe(){}unobserve(){}disconnect(){}}})
 window.matchMedia=(()=>({matches:false,addEventListener(){},removeEventListener(){}})) as any
 window.confirm=()=>true
