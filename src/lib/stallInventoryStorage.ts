@@ -14,6 +14,7 @@ import {
   setOrderStallCountStamp,
   stallCountSnapshotPersistedMatches,
   normalizeProcurementDeductionBasisOrderIds,
+  type FranchiseOrderStatus,
   type OrderHistoryEntry,
   type OrderHistoryLine,
 } from './orderHistoryStorage';
@@ -1308,7 +1309,7 @@ export type StallOrderForDateRow = {
   createdByName?: string;
   stallCountCompletedByName?: string;
   stallCountCompletedByUserId?: string;
-  status: '待出貨' | '已完成' | '已取消';
+  status: FranchiseOrderStatus;
   totalAmount: number;
   itemCount: number;
   storeLabel: string;
@@ -1316,23 +1317,7 @@ export type StallOrderForDateRow = {
   stallCountCompletedAt?: string;
 };
 
-function toStallOrderRow(
-  o: {
-    id: string;
-    createdAt: string;
-    orderDateYmd?: string;
-    actorUserId?: string;
-    createdByName?: string;
-    stallCountCompletedByName?: string;
-    stallCountCompletedByUserId?: string;
-    status: '待出貨' | '已完成' | '已取消';
-    totalAmount: number;
-    itemCount: number;
-    storeLabel: string;
-    stallCountBasisYmd?: string;
-    stallCountCompletedAt?: string;
-  }
-): StallOrderForDateRow {
+function toStallOrderRow(o: StallOrderForDateRow): StallOrderForDateRow {
   return {
     id: o.id,
     createdAt: o.createdAt,

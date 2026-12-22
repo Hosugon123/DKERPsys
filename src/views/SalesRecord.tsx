@@ -28,7 +28,7 @@ import {
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
 import { getSalesRecordForStatistics as getSalesRecord, mergeSalesRecordWithCatalog, type SalesRecordDaySnapshot } from '../lib/salesRecordStorage';
 import { orders as ordersApi } from '../services/apiService';
-import type { OrderHistoryEntry, UpdateStallSnapshotResult } from '../lib/orderHistoryStorage';
+import type { FranchiseOrderStatus, OrderHistoryEntry, UpdateStallSnapshotResult } from '../lib/orderHistoryStorage';
 import {
   displayOrderCreatedByLabel,
   displayOrderStallCountCompletedByLabel,
@@ -64,7 +64,7 @@ const STALL_DETAIL_TH_TOP =
 const STALL_DETAIL_TH_TOP_LEFT =
   'sticky top-0 left-0 z-[3] bg-zinc-900 shadow-[8px_0_10px_-10px_rgba(0,0,0,0.85),0_1px_0_0_rgb(39,39,42)]';
 
-function procurementStatusDisplay(s: '待出貨' | '已完成' | '已取消') {
+function procurementStatusDisplay(s: FranchiseOrderStatus) {
   return s === '已完成' ? '已出貨' : s;
 }
 

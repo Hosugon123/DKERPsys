@@ -57,6 +57,7 @@ import {
   ymdDashToSlash,
 } from '../lib/dateDisplay';
 import {
+  type FranchiseOrderStatus,
   displayOrderCreatedByLabel,
   displayOrderStallCountCompletedByLabel,
   effectiveOrderDateYmd,
@@ -68,7 +69,7 @@ function money(n: number) {
 }
 
 /** 叫貨單內部狀態「已完成」在攤上盤點語境顯示為「已出貨」 */
-function procurementStatusDisplay(s: '待出貨' | '已完成' | '已取消') {
+function procurementStatusDisplay(s: FranchiseOrderStatus) {
   return s === '已完成' ? '已出貨' : s;
 }
 

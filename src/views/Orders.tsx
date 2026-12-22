@@ -56,6 +56,7 @@ import {
   orderHasStallCountCompleted,
   resolveOrderDataScopeId,
   type FranchiseManagementOrder,
+  type FranchiseOrderStatus,
   type OrderHistoryEntry,
   type OrderHistoryLine,
   orderLineQtyMapsEqual,
@@ -114,25 +115,6 @@ const SHOW_ORDERS_STORE_TYPE_FILTER = false;
 const ORDER_FILTER_SELECT_CLASS =
   'box-border h-9 w-full min-w-0 appearance-none rounded-lg border border-zinc-700/80 bg-zinc-950/80 pl-8 pr-3 text-xs text-zinc-300 focus:border-amber-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50';
 
-type OrderRow = {
-  id: string;
-  franchisee: string;
-  contact: string;
-  phone: string;
-  address: string;
-  itemLines: { name: string; unit: string; qty: number; price: number }[];
-  /** 下單／叫貨合計（明細、揀貨合計用） */
-  amount: number;
-  procurementAmount: number;
-  selfSuppliedDeduction: number;
-  netPayableAmount: number;
-  estimatedAmount: number | null;
-  remainAmount: number | null;
-  countedRevenueAmount: number | null;
-  actualIncomeAmount: number | null;
-  status: '待出貨' | '已完成' | '已取消';
-};
-
 type OrderFinancialSummary = {
   procurementAmount: number;
   selfSuppliedDeduction: number;
@@ -141,6 +123,20 @@ type OrderFinancialSummary = {
   remainAmount: number | null;
   countedRevenueAmount: number | null;
   actualIncomeAmount: number | null;
+};
+
+type OrderStallAmounts = Pick<OrderFinancialSummary, 'estimatedAmount' | 'remainAmount' | 'countedRevenueAmount' | 'actualIncomeAmount'>;
+
+type OrderRow = OrderFinancialSummary & {
+  id: string;
+  franchisee: string;
+  contact: string;
+  phone: string;
+  address: string;
+  itemLines: { name: string; unit: string; qty: number; price: number }[];
+  /** 下單／叫貨合計（明細、揀貨合計用） */
+  amount: number;
+  status: FranchiseOrderStatus;
 };
 
 type OpenStoreOrderSummaryLine = {
@@ -1335,10 +1331,7 @@ function buildStallFinancialFields(
   r: RawOrder,
   view: SupplyRetailView,
   getCarrySnap: (raw: RawOrder) => CarrySnapForOrderDetail,
-): Pick<
-  OrderFinancialSummary,
-  'estimatedAmount' | 'remainAmount' | 'countedRevenueAmount' | 'actualIncomeAmount'
-> {
+): OrderStallAmounts {
   const stall = getOrderStallDisplayEconomics(r, view);
   return {
     estimatedAmount: plannedEstimatedRetailFromOrder(r, view, stall, getCarrySnap),
@@ -1699,7 +1692,7 @@ async function loadHistorySliceForRole(_role: UserRole): Promise<OrderHistoryEnt
 
 /** 內部儲存仍為「已完成」；列表／分頁等畫面顯示用「已出貨」 */
 function orderStatusDisplayLabel(
-  s: '待出貨' | '已完成' | '已取消'
+  s: FranchiseOrderStatus
 ): string {
   return s === '已完成' ? '已出貨' : s;
 }
@@ -2245,7 +2238,7 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
   }, [filteredOrders, page]);
 
   const [pageFinancialsById, setPageFinancialsById] = useState<
-    Record<string, Pick<OrderFinancialSummary, 'estimatedAmount' | 'remainAmount' | 'countedRevenueAmount' | 'actualIncomeAmount'>>
+    Record<string, OrderStallAmounts>
   >({});
 
   useEffect(() => {
@@ -2260,7 +2253,7 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
     const getCarrySnap = createCarrySnapGetter();
     const acc: Record<
       string,
-      Pick<OrderFinancialSummary, 'estimatedAmount' | 'remainAmount' | 'countedRevenueAmount' | 'actualIncomeAmount'>
+      OrderStallAmounts
     > = {};
     let index = 0;
 
@@ -2371,7 +2364,7 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
     setPostDeductError(null);
   };
 
-  const setStatus = (id: string, status: '待出貨' | '已完成' | '已取消') => {
+  const setStatus = (id: string, status: FranchiseOrderStatus) => {
     return (async () => {
       setStatusSyncingOrderId(id);
       setPickingError(null);
