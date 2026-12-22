@@ -297,7 +297,7 @@ function mergeOrderStallSnapshot(raw: RawOrder) {
 function fmtLineQty(n: number) {
   if (!Number.isFinite(n)) return '—';
   if (Number.isInteger(n)) return String(n);
-  return n.toLocaleString('zh-TW', { maximumFractionDigits: 4 });
+  return n.toLocaleString(Format.Locale, { maximumFractionDigits: 4 });
 }
 
 /** 訂單品項明細表頭：垂直捲動時固定（品項欄另 sticky left） */
@@ -1453,7 +1453,7 @@ function OpenStoreOrderSummaryPanel({
             <h3 className="font-semibold">待出貨總和</h3>
             <span className="shipStats">{summary.storeCount} 店 · {summary.orderCount} 筆</span>
           </div>
-          <p className="shipAmount">叫貨金額 <b>$ {summary.procurementAmount.toLocaleString('zh-TW')}</b></p>
+          <p className="shipAmount">叫貨金額 <b>$ {summary.procurementAmount.toLocaleString(Format.Locale)}</b></p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <button data-action="print-sum"
@@ -1508,7 +1508,7 @@ function OpenStoreOrderSummaryPanel({
                         {fmtLineQty(line.qty)} {line.unit}
                       </td>
                       <td className="px-3 py-2 text-right tabular-nums text-zinc-300">
-                        $ {line.amount.toLocaleString('zh-TW')}
+                        $ {line.amount.toLocaleString(Format.Locale)}
                       </td>
                     </tr>
                   ))}
@@ -1807,7 +1807,7 @@ const PickingOrderLineRow = memo(function PickingOrderLineRow({
           <LiangJinQtyHint liangQty={origQ} pieceUnit={line.unit} className="text-[15.21px]" />
           {hideOrderBatchPriceFromEmployee ? (
             <>
-              ・預估零售單價 ${unitForRow.toLocaleString('zh-TW')}／{line.unit}
+              ・預估零售單價 ${unitForRow.toLocaleString(Format.Locale)}／{line.unit}
             </>
           ) : (
             <>
@@ -2220,7 +2220,7 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
   const filteredOrders=useMemo(()=>matching.filter((_,i)=>stages[i]===statusFilter),[matching,stages,statusFilter])
   const todayOrders=rawList.filter(o=>effectiveOrderDateYmd(o)===localCalendarDay&&o.status!=='已取消')
   const todayTotal=todayOrders.reduce((n,o)=>n+Number(o.totalAmount||0),0)
-  const price=(v?:number|null)=>v==null?'—':'$'+v.toLocaleString('zh-TW',{maximumFractionDigits:2})
+  const price=(v?:number|null)=>v==null?'—':'$'+v.toLocaleString(Format.Locale,{maximumFractionDigits:2})
   const reset=()=>{choose('不限日期');search('');setActiveWeekdays([]);setStoreLabelFilter('all');setStoreTypeFilter('all')}
   const totalPages = Math.max(1, Math.ceil(filteredOrders.length / ORDERS_PAGE_SIZE));
 
@@ -3227,7 +3227,7 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
                                 <button
                                   type="button"
                                   onClick={(e) => startPickingEdit(e, order.id)}
-                                  className="inline-flex min-h-9 w-full items-center justify-center rounded-lg border border-amber-600/50 bg-amber-600/20 px-2 text-sm font-semibold text-amber-100 transition-colors hover:bg-amber-600/30 hover:border-amber-500/55 disabled:cursor-not-allowed disabled:opacity-40"
+                                  className={Style.Action}
                                 >
                                   調整貨量
                                 </button>
@@ -3288,7 +3288,7 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
                                   <button
                                     type="button"
                                     onClick={(e) => startPriceAdjust(e, order.id)}
-                                    className="inline-flex min-h-9 w-full items-center justify-center rounded-lg border border-amber-600/50 bg-amber-600/20 px-2 text-sm font-semibold text-amber-100 transition-colors hover:bg-amber-600/30 hover:border-amber-500/55 disabled:cursor-not-allowed disabled:opacity-40"
+                                    className={Style.Action}
                                   >
                                     更正批價
                                   </button>
@@ -3300,7 +3300,7 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
                                     onClick={(e) => openShipDialog(e, order.id)}
                                     disabled={orderEditLocked}
                                     title={orderEditLocked ? '請先儲存或放棄「調整貨量／更正批價」' : undefined}
-                                    className="inline-flex min-h-9 w-full items-center justify-center rounded-lg border border-amber-600/50 bg-amber-600/20 px-2 text-sm font-semibold text-amber-100 transition-colors hover:bg-amber-600/30 hover:border-amber-500/55 disabled:cursor-not-allowed disabled:opacity-40"
+                                    className={Style.Action}
                                   >
                                     標記出貨
                                   </button>
@@ -3578,7 +3578,7 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
                                         <div className="text-[1.14075rem] text-zinc-500">{line.unit}</div>
                                       </td>
                                       <td className="py-2.5 sm:py-3 px-2 sm:px-4 text-center tabular-nums text-zinc-300">
-                                        <span className="inline-flex flex-wrap items-center justify-center gap-x-0.5">
+                                        <span className={Style.Wrap}>
                                           {fmtLineQty(q)}
                                           <LiangJinQtyHint
                                             liangQty={q}
@@ -3620,7 +3620,7 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
                                         />
                                       </td>
                                       <td className="py-2.5 sm:py-3 px-3 sm:px-4 text-right tabular-nums text-zinc-200">
-                                        $ {sub.toLocaleString('zh-TW')}
+                                        $ {sub.toLocaleString(Format.Locale)}
                                       </td>
                                     </tr>
                                   );
@@ -3636,7 +3636,7 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
                                         </div>
                                       </td>
                                       <td className="py-2 sm:py-2.5 px-1.5 sm:px-2 text-center tabular-nums text-amber-200/90">
-                                        <span className="inline-flex flex-wrap items-center justify-center gap-x-0.5">
+                                        <span className={Style.Wrap}>
                                           {d.procurementQtyCellText}
                                           <LiangJinQtyHint
                                             liangQty={d.procurementQtyForHint}
@@ -3647,7 +3647,7 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
                                       </td>
                                       <td className="py-2 sm:py-2.5 px-1.5 sm:px-2 text-center tabular-nums text-zinc-400">
                                         {d.carryRemainQty !== null ? (
-                                          <span className="inline-flex flex-wrap items-center justify-center gap-x-0.5">
+                                          <span className={Style.Wrap}>
                                             {fmtLineQty(d.carryRemainQty)}
                                             <LiangJinQtyHint
                                               liangQty={d.carryRemainQty}
@@ -3660,7 +3660,7 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
                                         )}
                                       </td>
                                       <td className="py-2 sm:py-2.5 px-1.5 sm:px-2 text-center tabular-nums text-zinc-200">
-                                        <span className="inline-flex flex-wrap items-center justify-center gap-x-0.5">
+                                        <span className={Style.Wrap}>
                                           {fmtLineQty(d.displayedBringOut)}
                                           <LiangJinQtyHint
                                             liangQty={d.displayedBringOut}
@@ -3678,18 +3678,18 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
                                         )}
                                       >
                                         {hideOrderBatchPriceFromEmployee ? (
-                                          <>$ {d.retailEstSub.toLocaleString('zh-TW')}</>
+                                          <>$ {d.retailEstSub.toLocaleString(Format.Locale)}</>
                                         ) : (
-                                          d.batchUnitPrice.toLocaleString('zh-TW')
+                                          d.batchUnitPrice.toLocaleString(Format.Locale)
                                         )}
                                       </td>
                                       {showOrderProcurementSubtotalCol && (
                                         <>
                                           <td className="py-2 sm:py-2.5 px-1.5 sm:px-2 text-right tabular-nums text-emerald-400/95 whitespace-nowrap">
-                                            $ {d.retailEstSub.toLocaleString('zh-TW')}
+                                            $ {d.retailEstSub.toLocaleString(Format.Locale)}
                                           </td>
                                           <td className="py-2 sm:py-2.5 px-1.5 sm:px-2 text-right tabular-nums text-[#9a4f00] font-medium whitespace-nowrap">
-                                            $ {d.orderSub.toLocaleString('zh-TW')}
+                                            $ {d.orderSub.toLocaleString(Format.Locale)}
                                           </td>
                                         </>
                                       )}
@@ -3739,22 +3739,22 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
                                 <div className="flex flex-wrap items-baseline justify-start gap-x-4 gap-y-2 text-left">
                                   {showOrderProcurementSubtotalCol ? (
                                     <>
-                                      <span className="text-[1.14075rem] sm:text-[1.330875rem] font-medium text-zinc-400 shrink-0">
+                                      <span className={Style.Label}>
                                         預估金額
                                       </span>
                                       <span className="text-[1.521rem] sm:text-[1.711125rem] font-bold tabular-nums text-emerald-400/95 whitespace-nowrap">
-                                        $ {(orderRetailEstFooterTotal ?? 0).toLocaleString('zh-TW')}
+                                        $ {(orderRetailEstFooterTotal ?? 0).toLocaleString(Format.Locale)}
                                       </span>
-                                      <span className="text-[1.14075rem] sm:text-[1.330875rem] font-medium text-zinc-400 shrink-0">
+                                      <span className={Style.Label}>
                                         叫貨金額
                                       </span>
                                       <span className="text-[1.521rem] sm:text-[1.711125rem] font-bold tabular-nums text-amber-500 whitespace-nowrap">
-                                        $ {Math.round(order.amount).toLocaleString('zh-TW')}
+                                        $ {Math.round(order.amount).toLocaleString(Format.Locale)}
                                       </span>
                                     </>
                                   ) : (
                                     <>
-                                      <span className="text-[1.14075rem] sm:text-[1.330875rem] font-medium text-zinc-400 shrink-0">
+                                      <span className={Style.Label}>
                                         {hideOrderBatchPriceFromEmployee ? '零售預估合計' : '預估金額'}
                                       </span>
                                       <span
@@ -3769,7 +3769,7 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
                                         {(hideOrderBatchPriceFromEmployee
                                           ? orderDetailRetailEstFooterEmployee ?? 0
                                           : order.amount
-                                        ).toLocaleString('zh-TW')}
+                                        ).toLocaleString(Format.Locale)}
                                       </span>
                                     </>
                                   )}
@@ -3857,7 +3857,7 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
 
       {postDeductModal && postDeductModalOrder && (
         <div
-          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/70"
+          className={Style.Overlay}
           role="dialog"
           aria-modal="true"
           aria-labelledby="post-deduct-dialog-title"
@@ -3951,7 +3951,7 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
 
       {shipModal && shipModalOrder && (
         <div
-          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/70"
+          className={Style.Overlay}
           role="dialog"
           aria-modal="true"
           aria-labelledby="ship-dialog-title"
@@ -3960,7 +3960,7 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
           }}
         >
           <div
-            className="w-full max-w-md rounded-2xl border border-zinc-700 bg-zinc-900 p-5 sm:p-6 shadow-2xl"
+            className={Style.Dialog}
             onMouseDown={(e) => e.stopPropagation()}
           >
             <h3 id="ship-dialog-title" className="text-lg font-semibold text-[#f5f2ed]">
@@ -3978,7 +3978,7 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
               <button
                 type="button"
                 onClick={() => setShipModal(null)}
-                className="px-4 py-2.5 rounded-lg border border-zinc-600 text-zinc-300 hover:bg-zinc-800 text-sm font-medium"
+                className={Style.Cancel}
               >
                 取消
               </button>
@@ -3997,7 +3997,7 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
 
       {revertModal && revertModalOrder && (
         <div
-          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/70"
+          className={Style.Overlay}
           role="dialog"
           aria-modal="true"
           aria-labelledby="revert-dialog-title"
@@ -4006,7 +4006,7 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
           }}
         >
           <div
-            className="w-full max-w-md rounded-2xl border border-zinc-700 bg-zinc-900 p-5 sm:p-6 shadow-2xl"
+            className={Style.Dialog}
             onMouseDown={(e) => e.stopPropagation()}
           >
             <h3 id="revert-dialog-title" className="text-lg font-semibold text-[#f5f2ed]">
@@ -4020,7 +4020,7 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
               <button
                 type="button"
                 onClick={() => setRevertModal(null)}
-                className="px-4 py-2.5 rounded-lg border border-zinc-600 text-zinc-300 hover:bg-zinc-800 text-sm font-medium"
+                className={Style.Cancel}
               >
                 取消
               </button>
@@ -4039,7 +4039,7 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
 
       {cancelModal && cancelModalOrder && (
         <div
-          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/70"
+          className={Style.Overlay}
           role="dialog"
           aria-modal="true"
           aria-labelledby="cancel-dialog-title"
@@ -4048,7 +4048,7 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
           }}
         >
           <div
-            className="w-full max-w-md rounded-2xl border border-zinc-700 bg-zinc-900 p-5 sm:p-6 shadow-2xl"
+            className={Style.Dialog}
             onMouseDown={(e) => e.stopPropagation()}
           >
             <h3 id="cancel-dialog-title" className="text-lg font-semibold text-[#f5f2ed]">
@@ -4065,7 +4065,7 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
               <button
                 type="button"
                 onClick={() => setCancelModal(null)}
-                className="px-4 py-2.5 rounded-lg border border-zinc-600 text-zinc-300 hover:bg-zinc-800 text-sm font-medium"
+                className={Style.Cancel}
               >
                 關閉
               </button>
@@ -4084,7 +4084,7 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
 
       {deleteModal && (
         <div
-          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/70"
+          className={Style.Overlay}
           role="dialog"
           aria-modal="true"
           aria-labelledby="delete-order-dialog-title"
@@ -4096,7 +4096,7 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
           }}
         >
           <div
-            className="w-full max-w-md rounded-2xl border border-zinc-700 bg-zinc-900 p-5 sm:p-6 shadow-2xl"
+            className={Style.Dialog}
             onMouseDown={(e) => e.stopPropagation()}
           >
             <h3 id="delete-order-dialog-title" className="text-lg font-semibold text-[#f5f2ed]">
@@ -4125,7 +4125,7 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
                   setDeleteModal(null);
                   setDeleteError(null);
                 }}
-                className="px-4 py-2.5 rounded-lg border border-zinc-600 text-zinc-300 hover:bg-zinc-800 text-sm font-medium"
+                className={Style.Cancel}
               >
                 關閉
               </button>
@@ -4143,3 +4143,16 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
     </fieldset>
   );
 });
+
+const enum Format {
+  Locale = 'zh-TW',
+}
+
+const enum Style {
+  Overlay = 'fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/70',
+  Wrap = 'inline-flex flex-wrap items-center justify-center gap-x-0.5',
+  Dialog = 'w-full max-w-md rounded-2xl border border-zinc-700 bg-zinc-900 p-5 sm:p-6 shadow-2xl',
+  Cancel = 'px-4 py-2.5 rounded-lg border border-zinc-600 text-zinc-300 hover:bg-zinc-800 text-sm font-medium',
+  Action = 'inline-flex min-h-9 w-full items-center justify-center rounded-lg border border-amber-600/50 bg-amber-600/20 px-2 text-sm font-semibold text-amber-100 transition-colors hover:bg-amber-600/30 hover:border-amber-500/55 disabled:cursor-not-allowed disabled:opacity-40',
+  Label = 'text-[1.14075rem] sm:text-[1.330875rem] font-medium text-zinc-400 shrink-0',
+}

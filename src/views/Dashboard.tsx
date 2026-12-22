@@ -184,7 +184,7 @@ function RevenueRankingBars({
                   <span className="truncate text-zinc-200">{row.name}</span>
                 </div>
                 <span className="shrink-0 tabular-nums text-amber-200">
-                  {moneyTW(row.revenue)} ({pctSafe.toFixed(1)}%)
+                  {moneyTW(row.revenue)} ({pctSafe.toFixed(Format.PercentDigits)}%)
                 </span>
               </div>
               <div className="h-2.5 rounded-full bg-zinc-800/90 border border-zinc-700/80 overflow-hidden">
@@ -260,7 +260,7 @@ function AmountRankingBars({
                   <span className="truncate text-zinc-200">{row.name}</span>
                 </div>
                 <span className="shrink-0 tabular-nums text-amber-200">
-                  {moneyTW(row.amount)} ({pctSafe.toFixed(1)}%)
+                  {moneyTW(row.amount)} ({pctSafe.toFixed(Format.PercentDigits)}%)
                 </span>
               </div>
               <div className="h-2.5 rounded-full bg-zinc-800/90 border border-zinc-700/80 overflow-hidden">
@@ -485,7 +485,7 @@ export function buildAllStoreStallEconomicsByYmd(orders: OrderHistoryEntry[]): M
 }
 
 function formatWeekdaySoldQty(n: number): string {
-  return n.toLocaleString('zh-TW', { maximumFractionDigits: 3, minimumFractionDigits: 0 });
+  return n.toLocaleString(Format.Locale, { maximumFractionDigits: 3, minimumFractionDigits: 0 });
 }
 
 function StallSalesPagination({
@@ -507,7 +507,7 @@ function StallSalesPagination({
   return (
     <div className="flex flex-col gap-2 rounded-lg border border-zinc-800/80 bg-zinc-950/35 px-3 py-2 sm:flex-row sm:items-center sm:justify-between">
       <p className="text-xs text-zinc-500">
-        目前顯示第 {start}-{end} 筆，共 {totalRows.toLocaleString('zh-TW')} 筆
+        目前顯示第 {start}-{end} 筆，共 {totalRows.toLocaleString(Format.Locale)} 筆
       </p>
       <div className="flex items-center gap-2">
         <button
@@ -752,12 +752,12 @@ function WeekdayChainPicker({
 }
 
 function moneyTW(n: number) {
-  return `$ ${Math.round(n).toLocaleString('zh-TW')}`;
+  return `$ ${Math.round(n).toLocaleString(Format.Locale)}`;
 }
 
 function moneySignedInt(n: number) {
   if (n === 0) return '$0';
-  const abs = Math.round(Math.abs(n)).toLocaleString('zh-TW');
+  const abs = Math.round(Math.abs(n)).toLocaleString(Format.Locale);
   return `${n < 0 ? '−' : '+'}$${abs}`;
 }
 
@@ -848,10 +848,10 @@ function StallGapDashboardSection({
 }) {
   const [open, setOpen] = useState(false);
   return (
-    <div className="rounded-2xl border border-zinc-800 bg-zinc-950/35">
+    <div className={Style.Card}>
       <details className="group" open={open}>
       <summary
-        className="flex cursor-pointer list-none items-center justify-between gap-3 p-4 sm:p-6 text-left [&::-webkit-details-marker]:hidden"
+        className={Style.Header}
         onClick={(e) => {
           e.preventDefault();
           setOpen((v) => !v);
@@ -880,7 +880,7 @@ function StallGapDashboardSection({
           </p>
         </div>
         <ChevronDown
-          className="h-5 w-5 shrink-0 text-zinc-500 transition-transform duration-200 group-open:rotate-180"
+          className={Style.Arrow}
           aria-hidden
         />
       </summary>
@@ -2025,7 +2025,7 @@ export default function Dashboard({
                   <div className="min-w-0 lg:px-4 lg:first:pl-0">
                     <div className="flex items-center gap-1.5 text-zinc-500">
                       <Store size={16} className="shrink-0 text-amber-400" aria-hidden />
-                      <p className="min-w-0 flex-1 text-xs leading-snug sm:text-[0.95rem]">直營店營收</p>
+                      <p className={Style.Caption}>直營店營收</p>
                     </div>
                     <h2 className="mt-2.5 text-xl font-light text-amber-300 tabular-nums sm:text-[2.1rem]">
                       {moneyTW(adminHqOverviewMetrics?.directStoreRevenue ?? 0)}
@@ -2034,7 +2034,7 @@ export default function Dashboard({
                   <div className="min-w-0 lg:px-4">
                     <div className="flex items-center gap-1.5 text-zinc-500">
                       <Package size={16} className="shrink-0 text-amber-500/90" aria-hidden />
-                      <p className="min-w-0 flex-1 text-xs leading-snug sm:text-[0.95rem]">加盟主批貨收入</p>
+                      <p className={Style.Caption}>加盟主批貨收入</p>
                     </div>
                     <h2 className="mt-2.5 text-xl font-light text-amber-500 tabular-nums sm:text-[2.1rem]">
                       {moneyTW(adminHqOverviewMetrics?.franchiseRevenue ?? 0)}
@@ -2043,7 +2043,7 @@ export default function Dashboard({
                   <div className="min-w-0 lg:px-4">
                     <div className="flex items-center gap-1.5 text-zinc-500">
                       <Boxes size={16} className="shrink-0 text-sky-400/90" aria-hidden />
-                      <p className="min-w-0 flex-1 text-xs leading-snug sm:text-[0.95rem]">消耗品貨款</p>
+                      <p className={Style.Caption}>消耗品貨款</p>
                     </div>
                     <h2 className="mt-2.5 text-xl font-light text-sky-300/90 tabular-nums sm:text-[2.1rem]">
                       {moneyTW(adminHqOverviewMetrics?.consumableGoodsRevenue ?? 0)}
@@ -2055,7 +2055,7 @@ export default function Dashboard({
                   <div className="min-w-0 lg:px-4">
                     <div className="flex items-center gap-1.5 text-zinc-500">
                       <Target size={16} className="shrink-0 text-rose-300/90" aria-hidden />
-                      <p className="min-w-0 flex-1 text-xs leading-snug sm:text-[0.95rem]">總支出</p>
+                      <p className={Style.Caption}>總支出</p>
                     </div>
                     <h2 className="mt-2.5 text-xl font-light text-rose-300/90 tabular-nums sm:text-[2.1rem]">
                       {moneyTW(adminHqOverviewMetrics?.expenseTotal ?? 0)}
@@ -2064,7 +2064,7 @@ export default function Dashboard({
                   <div className="min-w-0 lg:px-4 lg:last:pr-0">
                     <div className="flex items-center gap-1.5 text-zinc-500">
                       <TrendingUp size={16} className="shrink-0 text-emerald-400" aria-hidden />
-                      <p className="min-w-0 flex-1 text-xs leading-snug sm:text-[0.95rem]">淨利</p>
+                      <p className={Style.Caption}>淨利</p>
                     </div>
                     <h2
                       className={cn(
@@ -2083,7 +2083,7 @@ export default function Dashboard({
                   <div className="min-w-0 sm:px-4 sm:first:pl-0">
                     <div className="flex items-center gap-1.5 text-zinc-500">
                       <Store size={16} className="shrink-0 text-amber-400" aria-hidden />
-                      <p className="min-w-0 flex-1 text-xs leading-snug sm:text-[0.95rem]">直營店營收</p>
+                      <p className={Style.Caption}>直營店營收</p>
                     </div>
                     <p className="mt-2.5 text-xl font-light text-amber-300 tabular-nums sm:text-[2.1rem]">
                       {moneyTW(adminFinance.directStoreStallRetailTotal)}
@@ -2099,7 +2099,7 @@ export default function Dashboard({
                           毛利 {moneyTW(adminFinanceGrossMetrics.directGross)}
                         </p>
                         <p className="mt-0.5 text-[11px] text-zinc-500 sm:text-sm tabular-nums">
-                          毛利率 {adminFinanceGrossMetrics.directGrossRate.toFixed(1)}%
+                          毛利率 {adminFinanceGrossMetrics.directGrossRate.toFixed(Format.PercentDigits)}%
                         </p>
                       </>
                     )}
@@ -2107,7 +2107,7 @@ export default function Dashboard({
                   <div className="min-w-0 sm:px-4 sm:last:pr-0">
                     <div className="flex items-center gap-1.5 text-zinc-500">
                       <HandCoins size={16} className="shrink-0 text-rose-300/90" aria-hidden />
-                      <p className="min-w-0 flex-1 text-xs leading-snug sm:text-[0.95rem]">直營店營運支出</p>
+                      <p className={Style.Caption}>直營店營運支出</p>
                     </div>
                     <p className="mt-2.5 text-xl font-light text-rose-300 tabular-nums sm:text-[2.1rem]">
                       {moneyTW(adminFinance.directStoreOperatingExpenseTotal)}
@@ -2146,7 +2146,7 @@ export default function Dashboard({
                 <div className="min-w-0 sm:px-4 sm:first:pl-0">
                   <div className="flex items-center gap-1.5 text-zinc-500">
                     <TrendingUp size={16} className="shrink-0 text-amber-500" aria-hidden />
-                    <p className="min-w-0 flex-1 text-xs leading-snug sm:text-[0.95rem]">
+                    <p className={Style.Caption}>
                       營收（{nonAdminSummary?.rangeLabel ?? '本月'}）
                     </p>
                   </div>
@@ -2158,7 +2158,7 @@ export default function Dashboard({
                 <div className="min-w-0 sm:px-4">
                   <div className="flex items-center gap-1.5 text-zinc-500">
                     <FileText size={16} className="shrink-0 text-emerald-400" aria-hidden />
-                    <p className="min-w-0 flex-1 text-xs leading-snug sm:text-[0.95rem]">營收毛利</p>
+                    <p className={Style.Caption}>營收毛利</p>
                   </div>
                   <p
                     className={cn(
@@ -2169,14 +2169,14 @@ export default function Dashboard({
                     {moneyTW(nonAdminSummary?.gross ?? 0)}
                   </p>
                   <p className="mt-1.5 text-[11px] text-zinc-500 sm:text-sm">
-                    毛利率 {nonAdminSummary?.grossRate.toFixed(1) ?? '0.0'}%
+                    毛利率 {nonAdminSummary?.grossRate.toFixed(Format.PercentDigits) ?? '0.0'}%
                   </p>
                 </div>
 
                 <div className="min-w-0 sm:px-4 sm:last:pr-0">
                   <div className="flex items-center gap-1.5 text-zinc-500">
                     <Target size={16} className="shrink-0 text-rose-300" aria-hidden />
-                    <p className="min-w-0 flex-1 text-xs leading-snug sm:text-[0.95rem]">
+                    <p className={Style.Caption}>
                       {directStoreOperatingExpenseModel
                         ? '直營店營運支出'
                         : franchiseOperatingExpenseModel
@@ -2218,7 +2218,7 @@ export default function Dashboard({
       )}
 
       {showStallSalesBoard ? (
-      <div className="rounded-2xl border border-zinc-800 bg-zinc-950/35">
+      <div className={Style.Card}>
         <details className="group" open={stallSalesBoardOpen}>
           <summary
             className="flex cursor-pointer list-none items-center justify-between gap-3 p-4 sm:p-5 text-left [&::-webkit-details-marker]:hidden"
@@ -2233,7 +2233,7 @@ export default function Dashboard({
               </h3>
             </div>
             <ChevronDown
-              className="h-5 w-5 shrink-0 text-zinc-500 transition-transform duration-200 group-open:rotate-180"
+              className={Style.Arrow}
               aria-hidden
             />
           </summary>
@@ -2493,15 +2493,15 @@ export default function Dashboard({
               <div className="xl:col-span-4 rounded-xl border border-sky-900/35 bg-sky-950/15 p-4 sm:p-5 space-y-3 text-base">
                 <p className="text-base sm:text-lg font-medium text-sky-200/90">銷售統計</p>
                 <div className="space-y-2.5 text-base sm:text-[1.0625rem]">
-                  <div className="flex justify-between gap-2 border-b border-zinc-800/70 pb-2">
+                  <div className={Style.Row}>
                     <span className="text-zinc-500">總營收（實收合計）</span>
                     <span className="tabular-nums text-sky-100">{moneyTW(sameWeekdayActualStats.sum)}</span>
                   </div>
-                  <div className="flex justify-between gap-2 border-b border-zinc-800/70 pb-2">
+                  <div className={Style.Row}>
                     <span className="text-zinc-500">平均營收</span>
                     <span className="tabular-nums text-zinc-100">{moneyTW(sameWeekdayActualStats.avg)}</span>
                   </div>
-                  <div className="flex justify-between gap-2 border-b border-zinc-800/70 pb-2">
+                  <div className={Style.Row}>
                     <span className="text-zinc-500">最高營收</span>
                     <span className="text-right">
                       <span className="tabular-nums text-emerald-300 block">
@@ -2512,7 +2512,7 @@ export default function Dashboard({
                       </span>
                     </span>
                   </div>
-                  <div className="flex justify-between gap-2 border-b border-zinc-800/70 pb-2">
+                  <div className={Style.Row}>
                     <span className="text-zinc-500">最低營收</span>
                     <span className="text-right">
                       <span className="tabular-nums text-rose-300 block">
@@ -2534,9 +2534,9 @@ export default function Dashboard({
                             <thead className="sticky top-0 bg-sky-950/95 text-zinc-500 border-b border-zinc-800/80 text-sm sm:text-base">
                               <tr>
                                 <th className="py-2 pr-2 pl-1 font-medium">品項</th>
-                                <th className="py-2 px-1.5 font-medium text-right whitespace-nowrap">合計</th>
-                                <th className="py-2 px-1.5 font-medium text-right whitespace-nowrap">平均</th>
-                                <th className="py-2 px-1.5 font-medium text-right whitespace-nowrap">最高</th>
+                                <th className={Style.NumberCell}>合計</th>
+                                <th className={Style.NumberCell}>平均</th>
+                                <th className={Style.NumberCell}>最高</th>
                                 <th className="py-2 pl-1.5 pr-1 font-medium text-right whitespace-nowrap">最低</th>
                               </tr>
                             </thead>
@@ -2717,10 +2717,10 @@ export default function Dashboard({
         </div>
       )}
 
-      <div className="rounded-2xl border border-zinc-800 bg-zinc-950/35">
+      <div className={Style.Card}>
         <details className="group" open={productChartsOpen}>
           <summary
-            className="flex cursor-pointer list-none items-center justify-between gap-3 p-4 sm:p-6 text-left [&::-webkit-details-marker]:hidden"
+            className={Style.Header}
             onClick={(e) => {
               e.preventDefault();
               setProductChartsOpen((v) => !v);
@@ -2746,7 +2746,7 @@ export default function Dashboard({
               )}
             </div>
             <ChevronDown
-              className="h-5 w-5 shrink-0 text-zinc-500 transition-transform duration-200 group-open:rotate-180"
+              className={Style.Arrow}
               aria-hidden
             />
           </summary>
@@ -2854,10 +2854,10 @@ export default function Dashboard({
       </div>
 
       {isAdmin && (
-        <div className="rounded-2xl border border-zinc-800 bg-zinc-950/35">
+        <div className={Style.Card}>
           <details className="group" open={expenseStructureOpen}>
             <summary
-              className="flex cursor-pointer list-none items-center justify-between gap-3 p-4 sm:p-6 text-left [&::-webkit-details-marker]:hidden"
+              className={Style.Header}
               onClick={(e) => {
                 e.preventDefault();
                 setExpenseStructureOpen((v) => !v);
@@ -2876,7 +2876,7 @@ export default function Dashboard({
                 </p>
               </div>
               <ChevronDown
-                className="h-5 w-5 shrink-0 text-zinc-500 transition-transform duration-200 group-open:rotate-180"
+                className={Style.Arrow}
                 aria-hidden
               />
             </summary>
@@ -2920,3 +2920,17 @@ export default function Dashboard({
   );
 }
 
+
+const enum Format {
+  Locale = 'zh-TW',
+  PercentDigits = 1,
+}
+
+const enum Style {
+  Caption = 'min-w-0 flex-1 text-xs leading-snug sm:text-[0.95rem]',
+  Card = 'rounded-2xl border border-zinc-800 bg-zinc-950/35',
+  Arrow = 'h-5 w-5 shrink-0 text-zinc-500 transition-transform duration-200 group-open:rotate-180',
+  Row = 'flex justify-between gap-2 border-b border-zinc-800/70 pb-2',
+  Header = 'flex cursor-pointer list-none items-center justify-between gap-3 p-4 sm:p-6 text-left [&::-webkit-details-marker]:hidden',
+  NumberCell = 'py-2 px-1.5 font-medium text-right whitespace-nowrap',
+}

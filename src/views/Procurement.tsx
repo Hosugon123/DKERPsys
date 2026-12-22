@@ -846,12 +846,12 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
   if (isSuperAdmin && view === 'catalog') {
     return (
       <div className="space-y-3 pb-36 max-w-3xl mx-auto lg:max-w-none">
-        <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
-          <h2 className="text-2xl sm:text-3xl font-bold tracking-tight flex items-center gap-2">
+        <div className={Style.Toolbar}>
+          <h2 className={Style.Title}>
             <ShoppingBasket className="text-amber-500 shrink-0" size={26} />
             批貨與下單
           </h2>
-          <div className="flex rounded-xl border border-zinc-700 bg-zinc-900/80 p-1 w-full sm:w-auto">
+          <div className={Style.Tabs}>
             <button
               type="button"
               onClick={() => setView('order')}
@@ -878,12 +878,12 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
   if (isFranchisee && view === 'retail') {
     return (
       <div className="space-y-3 pb-36 max-w-3xl mx-auto lg:max-w-none">
-        <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
-          <h2 className="text-2xl sm:text-3xl font-bold tracking-tight flex items-center gap-2">
+        <div className={Style.Toolbar}>
+          <h2 className={Style.Title}>
             <ShoppingBasket className="text-amber-500 shrink-0" size={26} />
             批貨與下單
           </h2>
-          <div className="flex rounded-xl border border-zinc-700 bg-zinc-900/80 p-1 w-full sm:w-auto">
+          <div className={Style.Tabs}>
             <button
               type="button"
               onClick={() => setView('order')}
@@ -913,15 +913,15 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
         'pb-[6.75rem] lg:pb-[4.5rem]'
       )}
     >
-      <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
+      <div className={Style.Toolbar}>
         <div>
-          <h2 className="text-2xl sm:text-3xl font-bold tracking-tight flex items-center gap-2">
+          <h2 className={Style.Title}>
             <ShoppingBasket className="text-amber-500 shrink-0" size={26} />
             批貨與下單
           </h2>
         </div>
         {isSuperAdmin ? (
-          <div className="flex rounded-xl border border-zinc-700 bg-zinc-900/80 p-1 w-full sm:w-auto">
+          <div className={Style.Tabs}>
             <button
               type="button"
               onClick={() => setView('order')}
@@ -944,7 +944,7 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
             </button>
           </div>
         ) : isFranchisee ? (
-          <div className="flex rounded-xl border border-zinc-700 bg-zinc-900/80 p-1 w-full sm:w-auto">
+          <div className={Style.Tabs}>
             <button
               type="button"
               onClick={() => setView('order')}
@@ -1268,8 +1268,8 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
                             <p className="text-amber-400/90 font-medium">
                               {payableTitle} ${' '}
                               {(Math.round(favoriteLineTotal * 100) / 100).toLocaleString('zh-TW', {
-                                maximumFractionDigits: 2,
-                                minimumFractionDigits: 0,
+                                maximumFractionDigits: FavoriteAmount.MaxDigits,
+                                minimumFractionDigits: FavoriteAmount.MinDigits,
                               })}
                             </p>
                           )}
@@ -1281,8 +1281,8 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
                           >
                             零售 ${' '}
                             {(Math.round(favoriteRetailTotal * 100) / 100).toLocaleString('zh-TW', {
-                              maximumFractionDigits: 2,
-                              minimumFractionDigits: 0,
+                              maximumFractionDigits: FavoriteAmount.MaxDigits,
+                              minimumFractionDigits: FavoriteAmount.MinDigits,
                             })}
                           </p>
                         </div>
@@ -1836,3 +1836,14 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
     </div>
   );
 });
+
+const enum Style {
+  Tabs = 'flex rounded-xl border border-zinc-700 bg-zinc-900/80 p-1 w-full sm:w-auto',
+  Toolbar = 'flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3',
+  Title = 'text-2xl sm:text-3xl font-bold tracking-tight flex items-center gap-2',
+}
+
+const enum FavoriteAmount {
+  MinDigits = 0,
+  MaxDigits = 2,
+}

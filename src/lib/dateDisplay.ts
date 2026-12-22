@@ -2,6 +2,10 @@
  * 本機曆法之日期顯示與關鍵字搜尋用（例：2026/4/25，月日不補前導 0）
  */
 
+const enum Weekday { Locale = 'zh-TW', Width = 'short' }
+
+type OrderDateFields = { stallCountBasisYmd?: string; stallCountCompletedAt?: string; orderDateYmd?: string };
+
 function pad2(n: number) {
   return String(n).padStart(2, '0');
 }
@@ -45,7 +49,7 @@ export function formatSlashDateTimeWithWeekdayFromIso(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
   const date = formatSlashDateFromDate(d);
-  const weekday = d.toLocaleDateString('zh-TW', { weekday: 'short' });
+  const weekday = d.toLocaleDateString(Weekday.Locale, { weekday: Weekday.Width });
   const hh = pad2(d.getHours());
   const mm = pad2(d.getMinutes());
   return `${date}（${weekday}） ${hh}:${mm}`;
@@ -58,7 +62,7 @@ export function formatSlashYmdWithWeekdayFromYmd(ymdDash: string): string {
   const d = new Date(parts[0], parts[1] - 1, parts[2]);
   if (Number.isNaN(d.getTime())) return ymdDash;
   const date = formatSlashDateFromDate(d);
-  const weekday = d.toLocaleDateString('zh-TW', { weekday: 'short' });
+  const weekday = d.toLocaleDateString(Weekday.Locale, { weekday: Weekday.Width });
   return `${date}（${weekday}）`;
 }
 
@@ -97,7 +101,7 @@ export function orderMatchesActiveWeekdaysFromYmd(
  */
 export function getOrderDateSearchIndex(
   orderCreatedIso: string,
-  extra?: { stallCountBasisYmd?: string; stallCountCompletedAt?: string; orderDateYmd?: string }
+  extra?: OrderDateFields
 ): string {
   const parts: string[] = [];
   const ymd0 = toLocalYmdDashed(orderCreatedIso);
@@ -135,9 +139,7 @@ function normalizeDateQuery(s: string): string {
 /** 訂單關鍵字是否命中日期變體（例：2026/4/25、2026/4、0425） */
 export function orderDateQueryMatches(
   orderCreatedIso: string,
-  extra:
-    | { stallCountBasisYmd?: string; stallCountCompletedAt?: string; orderDateYmd?: string }
-    | undefined,
+  extra: OrderDateFields | undefined,
   qRaw: string
 ): boolean {
   const nq = normalizeDateQuery(qRaw);
