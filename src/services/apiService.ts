@@ -491,6 +491,7 @@ export const orders = {
     orderId: string,
     snapshot: import('../lib/salesRecordStorage').SalesRecordDaySnapshot,
     expectedRevisionMs?: number,
+    changes?:import('../lib/qtyAudit').Change[],
   ): Promise<orderHistory.UpdateStallSnapshotResult> {
     const res = await withUiRemoteStorageWriteNow(() => {
       if (expectedRevisionMs !== undefined && orderHistory.getOrderStorageRevisionMs(orderId) !== expectedRevisionMs) {
@@ -498,6 +499,7 @@ export const orders = {
       }
       const inner = orderHistory.updateStallCountSnapshotByOrderId(orderId, snapshot);
       if (inner.ok) stallInventory.syncBasisDayFromOrderSnapshot(orderId);
+      if(inner.ok && changes)recordQty(orderId,'銷售更正',changes)
       return inner;
     }, '儲存盤點更正');
     if (res.ok && getStorageMode() === 'remote') void awaitRemotePushIdle();

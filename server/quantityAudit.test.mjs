@@ -15,3 +15,13 @@ test('canonical account and append-only replay',()=>{
 test('reject another store or missing actor',()=>{
  for(const edit of [{order:'b'},{user:'other'},{scope:'scope:franchisee:xyz'}])assert.throws(()=>save(bundle({...event,...edit}),current))
 })
+test('sales corrections retain the order, employee and quantity delta',()=>{
+ const e={...event,source:'銷售更正'}
+ const next=bundle(e)
+ save(next,current)
+ const row=JSON.parse(next.keys[key])[0]
+ assert.equal(row.by,'甲')
+ assert.equal(row.order,'a')
+ assert.deepEqual(row.changes,event.changes)
+ assert.throws(()=>save(bundle({...e,order:'b'}),current))
+})

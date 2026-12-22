@@ -46,7 +46,7 @@ function button(text: string) {
   return found!;
 }
 function remain() {
-  return host.querySelector<HTMLInputElement>('input[aria-label*="剩餘數量"]')!;
+  return host.querySelector('details .srLine span:nth-child(4)')!.textContent;
 }
 function updateStored(remain: string) {
   fixture.revision++;
@@ -61,9 +61,11 @@ function updateStored(remain: string) {
 }
 async function openEditor() {
   await act(async () => root.render(createElement(SalesRecord, { userRole: 'admin' })));
-  await act(async () => host.querySelector<HTMLButtonElement>('button.text-left')!.click());
+  await act(async()=>{const select=host.querySelector<HTMLSelectElement>('[aria-label=日期區間]')!; select.value='9'; select.dispatchEvent(new Event('change',{bubbles:true}))})
+  await act(async () => host.querySelector<HTMLButtonElement>('button.srRec')!.click());
   await act(async () => button('調整盤點').click());
-  expect(remain().value).toBe('20');
+  await act(async()=>document.querySelector<HTMLButtonElement>('.manual .thumbHead button')!.click())
+  expect(remain()).toBe('20');
 }
 
 beforeEach(() => {
@@ -98,7 +100,7 @@ it.each(['orderHistoryUpdated', 'franchiseManagementOrdersUpdated', 'dongshanDat
     fixture.list.mockReturnValue(list.promise);
     updateStored('35');
     await act(async () => window.dispatchEvent(new Event(event)));
-    expect(remain().value).toBe('35');
+    expect(remain()).toBe('35');
     await act(async () => button('更改訂單日期').click());
     expect(host.querySelector<HTMLInputElement>('input[type="date"]')!.value).toBe('2026-11-21');
     const pending = deferred<UpdateStallSnapshotResult>();
@@ -119,7 +121,7 @@ it('does not acknowledge a revision with no readable snapshot', async () => {
   await act(async () => window.dispatchEvent(new Event('orderHistoryUpdated')));
   await act(async () => button('儲存盤點').click());
   expect(fixture.save).not.toHaveBeenCalled();
-  expect(remain().value).toBe('20');
+  expect(remain()).toBe('20');
   await act(async () => list.resolve([]));
 });
 
@@ -132,7 +134,7 @@ it('blocks a save in the same event turn as a revision refresh', async () => {
     save.click();
   });
   expect(fixture.save).not.toHaveBeenCalled();
-  expect(remain().value).toBe('35');
+  expect(remain()).toBe('35');
 });
 
 it('locks all editing and synchronous duplicate/exit actions until a delayed save completes', async () => {
@@ -141,14 +143,14 @@ it('locks all editing and synchronous duplicate/exit actions until a delayed sav
   fixture.save.mockReturnValue(pending.promise);
   const save = button('儲存盤點');
   const cancel = button('放棄');
-  const plus = host.querySelector<HTMLButtonElement>('button[aria-label*="剩餘加一"]')!;
+  const plus=button('修改商品數量');
   await act(async () => {
     save.click(); save.click(); cancel.click(); plus.click();
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
   });
   expect(fixture.save).toHaveBeenCalledTimes(1);
   expect(fixture.save.mock.calls[0][2]).toBe(1);
-  expect(remain().value).toBe('20');
+  expect(remain()).toBe('20');
   for (const control of host.querySelectorAll('input, textarea, button')) {
     expect(control.matches(':disabled')).toBe(true);
   }
@@ -156,14 +158,14 @@ it('locks all editing and synchronous duplicate/exit actions until a delayed sav
     cancel.click(); plus.click();
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
   });
-  expect(remain().value).toBe('20');
+  expect(remain()).toBe('20');
   fixture.stored!.stallCountSnapshot = fixture.save.mock.calls[0][1];
   const list = deferred<OrderHistoryEntry[]>();
   fixture.list.mockReturnValue(list.promise);
   await act(async () => pending.resolve({ ok: true }));
-  expect(remain().matches(':disabled')).toBe(true);
+  expect(button('修改商品數量').matches(':disabled')).toBe(true);
   await act(async () => list.resolve(structuredClone([fixture.stored!])));
-  expect(host.querySelector('input[aria-label*="剩餘數量"]')).toBeNull();
+  expect(host.textContent).not.toContain('修改商品數量');
   expect(host.querySelector('fieldset')!.disabled).toBe(false);
 });
 
@@ -174,13 +176,13 @@ it.each(['result', 'rejection'])('unlocks and catches incoming revisions after a
   await act(async () => button('儲存盤點').click());
   updateStored('45');
   await act(async () => window.dispatchEvent(new Event('orderHistoryUpdated')));
-  expect(remain().value).toBe('20');
+  expect(remain()).toBe('20');
   await act(async () => {
     if (failure === 'result') pending.resolve({ ok: false, reason: 'no_stamp' });
     else pending.reject(new Error('fixture save failure'));
   });
-  expect(remain().value).toBe('45');
-  expect(remain().matches(':disabled')).toBe(false);
+  expect(remain()).toBe('45');
+  expect(button('修改商品數量').matches(':disabled')).toBe(false);
   expect(fixture.save).toHaveBeenCalledTimes(1);
 });
 
@@ -197,9 +199,9 @@ it('serializes a delayed date save with count saving and restores controls after
   });
   expect(fixture.date).toHaveBeenCalledTimes(1);
   expect(fixture.save).not.toHaveBeenCalled();
-  expect(remain().matches(':disabled')).toBe(true);
+  expect(button('修改商品數量').matches(':disabled')).toBe(true);
   await act(async () => pending.reject(new Error('fixture date failure')));
-  expect(remain().matches(':disabled')).toBe(false);
+  expect(button('修改商品數量').matches(':disabled')).toBe(false);
   expect(host.textContent).toContain('fixture date failure');
 });
 
@@ -231,7 +233,7 @@ it('restores and submits a matching draft with its original source revision', as
   saveWorkDraft(WORK_DRAFT_IDS.salesRecordStallEdit, draft);
   await act(async () => root.render(createElement(SalesRecord, { userRole: 'admin' })));
   expect(host.querySelector('[role="alert"]')).toBeNull();
-  expect(remain().value).toBe('27');
+  expect(remain()).toBe('27');
   const pending = deferred<UpdateStallSnapshotResult>();
   fixture.save.mockReturnValue(pending.promise);
   await act(async () => button('儲存盤點').click());
@@ -244,18 +246,22 @@ it('restores and submits a matching draft with its original source revision', as
 
 it('retains the edited draft after a mutation-time stale_revision rejection', async () => {
   await openEditor();
-  await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label*="剩餘加一"]')!.click());
+  await act(async()=>button('修改商品數量').click())
+  for(const selector of ['.manualRow button+button','.manual button[aria-label="+1"]','.manual .primary','.manual .thumbHead button']){
+    await act(async()=>document.querySelector<HTMLButtonElement>(selector)!.click())
+  }
   const pending = deferred<UpdateStallSnapshotResult>();
   fixture.save.mockReturnValue(pending.promise);
   await act(async () => button('儲存盤點').click());
   updateStored('55');
   await act(async () => pending.resolve({ ok: false, reason: 'stale_revision' }));
-  expect(remain().value).toBe('21');
+  expect(remain()).toBe('21');
   expect(host.querySelector('[role="alert"]')!.textContent).toContain('盤點草稿版本衝突');
   expect(host.querySelector('fieldset')!.disabled).toBe(true);
   expect(loadWorkDraft<{ sourceRevisionMs: number; draft: SalesRecordDaySnapshot }>(WORK_DRAFT_IDS.salesRecordStallEdit))
     .toMatchObject({ sourceRevisionMs: 1, draft: { lines: { s01: { remain: '21' } } } });
   await act(async () => window.dispatchEvent(new Event('orderHistoryUpdated')));
-  expect(remain().value).toBe('21');
+  expect(remain()).toBe('21');
   expect(fixture.save).toHaveBeenCalledTimes(1);
 });
+

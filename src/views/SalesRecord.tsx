@@ -1,3 +1,8 @@
+import {Manual} from '../Thumb'
+import {Log} from '../QtyLog'
+import {records} from '../lib/qtyAudit'
+import {range,day,today,markets,presets,week} from '../salesDays'
+import './sr.css'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Receipt, Search, Package, ChevronDown, ChevronUp, Store, Minus, Plus, CalendarDays } from 'lucide-react';
 import type { UserRole } from './Orders';
@@ -312,7 +317,22 @@ export default function SalesRecord({ userRole }: { userRole: UserRole }) {
     }
   }, [storeFilterKey, storeFilterOptions]);
 
-  const filtered = useMemo(() => {
+const [period,changePeriod]=useState(5),[from,since]=useState(range(5)[0]),[to,until]=useState(today),[market,choose]=useState(''),[filterOpen,filters]=useState(false),[only,flag]=useState(false),[sort,sortBy]=useState(0),[kind,pickKind]=useState(0),[manualOpen,setManual]=useState(false)
+const bounds=period===10?[from,to]:range(period)
+const cash=(v:number|null)=>v==null?'—':'$'+v.toLocaleString('zh-TW',{maximumFractionDigits:2})
+const sign=(v:number)=>(v>0?'+':'')+v.toLocaleString('zh-TW',{maximumFractionDigits:2})
+const hasHQ=orders.some(o=>orderSalesOutletChannel(o)==='direct')
+const data=useMemo(()=>{
+const edits=new Set(records().map(x=>x.order))
+return new Map(orders.map(o=>{
+ const date=effectiveOrderDateYmd(o),w=day(date),s=resolveRecordSnapshot(o),lines=Object.values(s?.lines??{})
+ const actual=parseMoneyInputForLedgerGap(s?.actualRevenue),due=getStallDisplaySoldAtRetail(o,supplyRetailView)??null
+ const gap=actual==null||due==null?null:Math.round((actual-due)*100)/100
+ const flags=[gap===null?'待補金額':gap<0?'短收':gap>0?'溢收':'',edits.has(o.id)?'曾調量':'',lines.some(l=>l.remainSource==='estimated')?'估算':'',lines.some(l=>+l.out>0&&+l.remain/+l.out>=.3)?'高餘貨':''].filter(Boolean)
+ return [o.id,{date,w,actual,due,gap,flags,market:orderSalesOutletChannel(o)==='direct'?markets[w]:'',store:orderStoreFilterLabel(o),key:orderStoreFilterKey(o)}] as const
+}))
+},[orders,supplyRetailView])
+const searched=useMemo(()=>{
     const byWeek = orders.filter((o) =>
       orderMatchesActiveWeekdaysFromYmd(effectiveOrderDateYmd(o), activeWeekdays)
     );
@@ -343,21 +363,31 @@ export default function SalesRecord({ userRole }: { userRole: UserRole }) {
       );
     });
   }, [orders, searchQuery, activeWeekdays, isSuperAdmin, storeFilterKey]);
+const matched=searched.filter(o=>{const d=data.get(o.id)!;return d.date>=bounds[0]&&d.date<=bounds[1]&&(!market||d.market===market)})
+const problems=matched.filter(o=>data.get(o.id)!.flags.length)
+const issues=problems.length,filtered=only?problems:matched
+const valid=filtered.map(o=>data.get(o.id)!).filter(x=>x.gap!=null),missing=filtered.length-valid.length
+const sum=(k:'due'|'actual'|'gap')=>valid.reduce((n,x)=>n+(x[k]??0),0)
+
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / SALES_RECORD_PAGE_SIZE));
 
   useEffect(() => {
     setPage(1);
-  }, [searchQuery, activeWeekdays, storeFilterKey]);
+  }, [searchQuery,activeWeekdays,storeFilterKey,period,from,to,market,only]);
 
   useEffect(() => {
     setPage((p) => Math.min(Math.max(1, p), totalPages));
   }, [totalPages]);
 
   const paginatedOrders = useMemo(() => {
+    if(stallEditId){
+      const editing=orders.find(o=>o.id===stallEditId)
+      if(editing&&!filtered.slice((page-1)*SALES_RECORD_PAGE_SIZE,page*SALES_RECORD_PAGE_SIZE).includes(editing))return [editing]
+    }
     const start = (page - 1) * SALES_RECORD_PAGE_SIZE;
     return filtered.slice(start, start + SALES_RECORD_PAGE_SIZE);
-  }, [filtered, page]);
+  }, [filtered, page, orders, stallEditId]);
 
   /** 與攤上盤點一致：消耗品不納入帳上明細與帶出彙總 */
   const stallDisplayItems = useMemo(
@@ -474,6 +504,7 @@ export default function SalesRecord({ userRole }: { userRole: UserRole }) {
     const missing: string[] = [];
     for (const item of stallDisplayItems) {
       const raw = stallEditDraft.lines[item.id]?.remain;
+      if (!num(stallEditDraft.lines[item.id]?.out??'') && !raw?.trim()) continue
       if (!isStallRemainEntryValid(raw)) missing.push(item.name);
     }
     if (missing.length > 0) {
@@ -491,11 +522,14 @@ export default function SalesRecord({ userRole }: { userRole: UserRole }) {
       revenueGapReason: (stallEditDraft.revenueGapReason ?? '').trim(),
       updatedAt: new Date().toISOString(),
     };
+    const current=readMergedOrderByIdFromStores(orderId)
+    const before=current&&resolveRecordSnapshot(current)
+    if(!before){setStallEditError('無法核對原始盤點，請重新載入。');return}
     saveInFlightRef.current = true;
     setStallSaveBusy(true);
     void (async () => {
       try {
-        const res: UpdateStallSnapshotResult = await ordersApi.updateStallCountSnapshotByOrderId(orderId, next, sourceRevisionMs);
+        const res: UpdateStallSnapshotResult = await ordersApi.updateStallCountSnapshotByOrderId(orderId, next, sourceRevisionMs,stallDisplayItems.map(item=>({product:item.id,name:item.name,unit:item.pieceUnit,before:num(before?.lines[item.id]?.out??''),after:num(next.lines[item.id]?.out??''),price:next.frozenRetailUnitPriceByItem?.[item.id]??estimatedRetailPerPackage(item)})));
         if (res.ok === false) {
           if (res.reason === 'stale_revision') {
             setDraftConflict({ orderId, draft: stallEditDraft, orderDateDraftYmd, sourceRevisionMs });
@@ -580,7 +614,7 @@ export default function SalesRecord({ userRole }: { userRole: UserRole }) {
   };
 
   return (
-    <fieldset disabled={stallSaveBusy || orderDateSaving || draftConflict !== null} className="min-w-0 border-0 p-0 space-y-6 pb-24 max-w-[1400px] mx-auto">
+    <fieldset disabled={stallSaveBusy || orderDateSaving || draftConflict !== null} className="sr min-w-0 border-0 p-0 space-y-3 pb-24 max-w-[1400px] mx-auto">
       {draftConflict && (
         <section role="alert" className="border border-amber-600 bg-amber-950/20 p-4 text-amber-100">
           <h3 className="font-semibold">盤點草稿版本衝突</h3>
@@ -592,60 +626,19 @@ export default function SalesRecord({ userRole }: { userRole: UserRole }) {
           </details>
         </section>
       )}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-        <div>
-          <h2 className="text-3xl font-bold tracking-tight flex items-center gap-2">
-            <Receipt className="text-amber-500 shrink-0" size={28} />
-            銷售紀錄
-          </h2>
-        </div>
-        <div className="relative w-full sm:w-80">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500" size={18} />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="搜尋單號、盤點日、品項、門市、日期（例 2026/4/25）"
-            className="pl-10 pr-4 py-2 border border-zinc-700 bg-zinc-900 rounded-lg focus:outline-none focus:border-amber-500 transition-colors text-sm text-zinc-300 w-full"
-          />
-        </div>
-      </div>
-
-      {isSuperAdmin && (
-        <div className="rounded-xl border border-zinc-800 bg-zinc-900/40 px-3 py-2.5 sm:px-4">
-          <div className="flex items-center gap-2 overflow-x-auto pb-1">
-            <div className="flex items-center gap-1.5 text-zinc-500 min-w-0 shrink-0">
-              <Store size={16} className="text-amber-500/80 shrink-0" />
-              <span className="text-xs sm:text-sm whitespace-nowrap">門市</span>
-            </div>
-            {[
-              { key: ALL_STORE_FILTER, label: '全部', count: orders.length },
-              ...storeFilterOptions,
-            ].map((option) => {
-              const on = storeFilterKey === option.key;
-              return (
-                <button
-                  key={option.key}
-                  type="button"
-                  onClick={() => setStoreFilterKey(option.key)}
-                  aria-pressed={on}
-                  className={cn(
-                    'shrink-0 px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium border transition-colors',
-                    on
-                      ? 'bg-amber-600/20 border-amber-500/50 text-amber-100'
-                      : 'bg-zinc-950/50 border-zinc-700 text-zinc-500 hover:border-zinc-600',
-                  )}
-                >
-                  {option.label}
-                  <span className="ml-1 text-[0.7em] opacity-70">{option.count}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      <OrderWeekdayFilter value={activeWeekdays} onChange={setActiveWeekdays} />
+<div className="srFlex"><h2 className="text-xl font-bold">銷售紀錄</h2><small>{filtered.length} 筆</small></div>
+<section className="srPaper">
+<div className="srFlex"><b>區間實收</b><select disabled={!!stallEditId} aria-label="日期區間" value={period} onChange={e=>changePeriod(+e.target.value)}>{presets.map((t,i)=><option value={i} key={t}>{t}</option>)}</select></div>
+{period===10&&<div className="srFlex"><input disabled={!!stallEditId} aria-label="起日" type="date" value={from} onChange={e=>since(e.target.value)}/>至<input disabled={!!stallEditId} aria-label="迄日" type="date" value={to} onChange={e=>until(e.target.value)}/></div>}
+<h3>{cash(sum('actual'))}</h3>
+<div className="srFlex"><span>應收 {cash(sum('due'))}</span><b className={sum('gap')?'srRed':''}>差額 {sign(sum('gap'))}</b></div>
+{missing>0&&<small>{missing} 筆金額不全，未納入對帳合計</small>}
+</section>
+<fieldset disabled={!!stallEditId} className="srTools"><div className="srFlex"><input type="search" placeholder="搜尋店家、日期、單號、商品" value={searchQuery} onChange={e=>setSearchQuery(e.target.value)}/><button type="button" className="srGold" onClick={()=>filters(!filterOpen)}>篩選 {filterOpen?'−':'＋'}</button></div>
+{filterOpen&&<><div className="srFlex">{isSuperAdmin&&<select aria-label="店家" value={storeFilterKey} onChange={e=>setStoreFilterKey(e.target.value)}><option value={ALL_STORE_FILTER}>所有店家</option>{storeFilterOptions.map(o=><option key={o.key} value={o.key}>{o.label}</option>)}</select>}
+{hasHQ&&<select aria-label="直營夜市" value={market} onChange={e=>choose(e.target.value)}><option value="">所有夜市</option>{markets.map(x=><option key={x}>{x}</option>)}</select>}</div><small>高餘貨以單品剩餘達 30% 標示。直營場地依星期推定。</small>
+<OrderWeekdayFilter value={activeWeekdays} onChange={setActiveWeekdays}/></>}
+<div className="srFlex"><button type="button" aria-pressed={only} onClick={()=>flag(!only)}>待核對 {issues} 筆</button><small>{market||storeFilterOptions.find(x=>x.key===storeFilterKey)?.label||'全部'} {activeWeekdays.length?'· 已選星期':''}</small><button type="button" onClick={()=>{choose('');flag(false);setSearchQuery('');changePeriod(5);setActiveWeekdays([]);setStoreFilterKey(ALL_STORE_FILTER)}}>重設</button></div></fieldset>
 
       {filtered.length === 0 && (
         <div className="rounded-2xl border border-dashed border-zinc-700 bg-zinc-900/30 px-6 py-14 text-center text-sm text-zinc-500">
@@ -657,16 +650,8 @@ export default function SalesRecord({ userRole }: { userRole: UserRole }) {
         </div>
       )}
 
-      <div className="space-y-3">
+<div className="srList">
         {paginatedOrders.map((order) => {
-          const listStallRetail = getStallDisplaySoldAtRetail(order, supplyRetailView);
-          const listAmount =
-            listStallRetail != null
-              ? listStallRetail
-              : order.actorRole === 'franchisee'
-                ? (order.payableAmount ?? order.totalAmount)
-                : order.totalAmount;
-          const listAmountLabel = listStallRetail != null ? '盤點金額' : '叫貨金額';
           const open = expandedId === order.id;
           const snapshot = resolveRecordSnapshot(order);
           const isStallEditThis = stallEditId === order.id && stallEditDraft !== null;
@@ -700,7 +685,7 @@ export default function SalesRecord({ userRole }: { userRole: UserRole }) {
             : parseMoneyInputForLedgerGap(displaySnap?.actualRevenue);
           const refLedgerGap =
             actualForGap === null ? null : actualForGap - displayRetailSold;
-          const tableRows = displaySnap
+          const allRows = displaySnap
             ? stallDisplayItems
                 .map((item) => {
                   const line = displaySnap.lines[item.id] ?? { out: '', remain: '' };
@@ -720,8 +705,15 @@ export default function SalesRecord({ userRole }: { userRole: UserRole }) {
                   const sold = c.remainUnfilled ? 0 : Math.max(0, outN - remN);
                   return { item, line, c, outN, remN, sold, unitRetail };
                 })
-                .filter((r) => r.outN > 0 || r.remN > 0 || r.sold > 0)
             : [];
+const tableRows=allRows.filter(r=>r.outN>0||r.remN>0)
+const shown=tableRows.filter(r=>[true,!r.c.remainUnfilled&&!r.remN,r.remN>0,r.c.leftRatePct>=30||r.line.remainSource==='estimated'||r.remN>r.outN||r.c.remainUnfilled][kind]).sort((a,b)=>[0,b.sold-a.sold,b.c.soldRevenue-a.c.soldRevenue,b.c.leftRatePct-a.c.leftRatePct][sort])
+const info=data.get(order.id)!
+const history=new Map<string,number>()
+let sessionTotal=0
+if(open)for(const x of data.values())if(x.date<=info.date&&x.w===info.w&&x.key===info.key&&x.actual!=null){if(x.date===info.date)sessionTotal+=x.actual;else history.set(x.date,(history.get(x.date)||0)+x.actual)}
+const past=[...history].sort((a,b)=>b[0].localeCompare(a[0])).slice(0,4)
+const avg=past.reduce((a,b)=>a+b[1],0)/past.length
 
           return (
             <div
@@ -731,90 +723,18 @@ export default function SalesRecord({ userRole }: { userRole: UserRole }) {
                 open ? 'overflow-visible' : 'overflow-hidden',
               )}
             >
-              <div className="relative min-w-0 w-full flex flex-col lg:flex-row">
-                <button data-action="edit-sale"
-                  type="button"
-                  onClick={() => setExpandedId(open ? null : order.id)}
-                  className="min-w-0 flex-1 p-4 sm:p-5 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 sm:gap-4 text-left hover:bg-zinc-900/80 transition-colors"
-                >
-                <div className="flex items-start gap-3 sm:gap-4 min-w-0">
-                  <div className="hidden sm:flex w-12 h-12 rounded-full bg-zinc-800 items-center justify-center border border-zinc-700 flex-shrink-0">
-                    <Package size={24} className="text-amber-500/80" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-3 mb-2 flex-wrap">
-                      <h3 className="text-lg font-bold text-[#f5f2ed] break-words">
-                        {resolveOrderStoreLabel(order)}
-                      </h3>
-                      <span
-                        className={cn(
-                          'px-2.5 py-0.5 rounded text-xs font-medium border shrink-0',
-                          order.status === '待出貨'
-                            ? 'bg-amber-600/10 text-amber-500 border-amber-600/20'
-                            : order.status === '已取消'
-                              ? 'bg-rose-600/10 text-rose-400 border-rose-600/20'
-                              : 'bg-emerald-600/10 text-emerald-400 border-emerald-600/20'
-                        )}
-                      >
-                        {procurementStatusDisplay(order.status)}
-                      </span>
-                      <StallCountOrderBadge
-                        createdAtIso={order.createdAt}
-                        stallCountCompletedAt={order.stallCountCompletedAt}
-                      />
-                    </div>
-                    <p
-                      className="text-xs sm:text-sm text-[#f5f2ed] mb-2 leading-snug break-all"
-                      title={order.id}
-                    >
-                      訂單編號 <span className="font-mono">{order.id}</span>
-                    </p>
-                    <div className="min-w-0 max-w-full space-y-2">
-                      <p className="text-base sm:text-lg text-[#f5f2ed] leading-tight break-keep [overflow-wrap:anywhere]">
-                        訂單日期{' '}
-                        {formatSlashYmdWithWeekdayFromYmd(effectiveOrderDateYmd(order))}
-                      </p>
-                      <p className="text-sm sm:text-base text-zinc-400 leading-snug break-keep [overflow-wrap:anywhere]">
-                        下單時間 {formatSlashDateTimeWithWeekdayFromIso(order.createdAt)}
-                      </p>
-                      <div className="grid grid-cols-1 min-[430px]:grid-cols-2 gap-y-1 gap-x-3 text-sm text-zinc-600">
-                        <p className="break-words [overflow-wrap:anywhere]">
-                          下單者：{displayOrderCreatedByLabel(order)}
-                        </p>
-                        <p className="break-words [overflow-wrap:anywhere]">
-                          盤點者：
-                          {order.stallCountCompletedAt
-                            ? displayOrderStallCountCompletedByLabel(order)
-                            : '—'}
-                        </p>
-                        <p className="break-words [overflow-wrap:anywhere] min-[430px]:col-span-2">
-                          最後異動：{displayOrderLastUpdatedByLabel(order)}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-                <div className="flex items-center justify-between lg:justify-end gap-1.5 sm:gap-2 flex-shrink-0 self-stretch lg:self-center">
-                  <div className="text-left sm:text-right min-w-0 sm:max-w-none">
-                    <p className="text-xs text-zinc-500">{listAmountLabel}</p>
-                    <p className="text-base sm:text-lg font-light text-amber-500 tabular-nums whitespace-nowrap">
-                      $ {listAmount.toLocaleString()}
-                    </p>
-                    {snapshot && (
-                      <>
-                        <p className="text-xs text-zinc-500 mt-1.5">登錄實收</p>
-                        <p className="text-base sm:text-lg font-light text-amber-500 tabular-nums whitespace-nowrap">
-                          $ {money(num(displaySnap.actualRevenue))}
-                        </p>
-                      </>
-                    )}
-                  </div>
-                  {open ? <ChevronUp className="text-zinc-500 shrink-0" size={20} /> : <ChevronDown className="text-zinc-500 shrink-0" size={20} />}
-                </div>
-              </button>
-              </div>
+<button type="button" data-action="edit-sale" className="srRec" aria-expanded={open} disabled={!!stallEditId&&!isStallEditThis} onClick={()=>{if(isStallEditThis)return;setExpandedId(open?null:order.id);pickKind(0);sortBy(0)}}>
+<span className="srFlex"><b>{info.date.slice(info.date.slice(0,4)===today.slice(0,4)?5:0).replace(/-/g,'/')} 週{week[info.w]}　{info.market||info.store}</b><strong>{cash(info.actual)} {open?'⌃':'⌄'}</strong></span>
+<span className="srFlex"><small>{info.market?info.store:info.date.slice(0,4)+' 年'} · 應收 {cash(info.due)}</small><small className={info.gap!==0?'srRed':''}>差額 {info.gap==null?'—':sign(info.gap)}</small></span>
+{info.flags.length>0&&<span className="srFlags">{info.flags.map(t=><em key={t}>{t}</em>)}</span>}</button>
               {open && (
-                <div className="border-t border-zinc-800 bg-zinc-900/50 px-4 sm:px-5 py-4 space-y-4">
+<div className="srBody space-y-3">
+<details className="srFold"><summary>同{info.market?'夜市':'星期'}比較 · {info.market||'週'+week[info.w]}</summary>
+<div className="srInset">{past.length?<>上次 {past[0][0]}　{cash(past[0][1])}<br/>近 {past.length} 次平均　{cash(avg)}　{avg&&info.actual!=null?'當日較平均 '+sign((sessionTotal/avg-1)*100)+'%':''}</>:'尚無可比較的歷史實收'}</div></details>
+<Log order={order.id}/>
+<details className="srFold"><summary>更多操作與訂單資料</summary>
+<div className="srInset">{order.id}<br/>{procurementStatusDisplay(order.status)} · 下單者 {displayOrderCreatedByLabel(order)}<br/>{formatSlashDateTimeWithWeekdayFromIso(order.createdAt)}<br/>盤點者 {displayOrderStallCountCompletedByLabel(order)} · {order.stallCountBasisYmd}
+{isSuperAdmin&&<button type="button" className="srRed block" disabled={!!stallEditId} onClick={()=>setDeleteModalId(order.id)}>永久刪除訂單</button>}</div></details>
                   {!snapshot && <p className="text-sm text-zinc-500">無資料。</p>}
                   {snapshot && (
                     <>
@@ -869,7 +789,7 @@ export default function SalesRecord({ userRole }: { userRole: UserRole }) {
                           {!isStallEditThis && (
                             <button
                               type="button"
-                              onClick={() => startStallEdit(order)}
+onClick={()=>{startStallEdit(order);setManual(true)}}
                               className="shrink-0 self-end w-full sm:w-auto py-2 px-3 rounded-lg bg-amber-600/90 text-zinc-950 text-sm font-medium hover:bg-amber-500"
                             >
                               調整盤點
@@ -1070,6 +990,7 @@ export default function SalesRecord({ userRole }: { userRole: UserRole }) {
                             ) : null}
                           </div>
                           <div className="flex flex-wrap gap-2">
+<button type="button" className="srGold" onClick={()=>{if(!saveInFlightRef.current)setManual(true)}}>修改商品數量</button>
                             <button
                               type="button"
                               disabled={stallSaveBusy}
@@ -1088,396 +1009,15 @@ export default function SalesRecord({ userRole }: { userRole: UserRole }) {
                           </div>
                         </div>
                       )}
-                      <div className="rounded-2xl border border-zinc-800 overflow-visible sm:overflow-hidden">
-                        <div className="px-3 py-2 bg-zinc-900/80 border-b border-zinc-800 text-[0.975rem] text-zinc-500">
-                          盤點明細
-                        </div>
-                        <div className="sticky-detail-table-scroll-y" data-nested-scroll="y">
-                          <div className="sticky-detail-table-scroll-x min-w-0" data-nested-scroll="xy">
-                          {isStallEditThis && stallEditDraft ? (
-                            <table className="w-full border-separate border-spacing-0 text-[14.3px] sm:text-[1.1375rem] min-w-[56rem]">
-                              <thead>
-                                <tr className="text-left text-zinc-500 border-b border-zinc-800 text-[13px] sm:text-[0.975rem] uppercase">
-                                  <th
-                                    className={cn(
-                                      'px-2 sm:px-3 py-2 font-medium',
-                                      STALL_DETAIL_TH_TOP_LEFT,
-                                    )}
-                                  >
-                                    品項
-                                  </th>
-                                  <th
-                                    className={cn(
-                                      'px-1.5 sm:px-2 py-2 font-medium text-center whitespace-nowrap',
-                                      STALL_DETAIL_TH_TOP,
-                                    )}
-                                  >
-                                    帶出數量
-                                  </th>
-                                  <th
-                                    className={cn(
-                                      'px-1.5 sm:px-2 py-2 font-medium text-center whitespace-nowrap',
-                                      STALL_DETAIL_TH_TOP,
-                                    )}
-                                  >
-                                    售出數量
-                                  </th>
-                                  <th
-                                    className={cn(
-                                      'px-1.5 sm:px-2 py-2 font-medium text-center whitespace-nowrap',
-                                      STALL_DETAIL_TH_TOP,
-                                    )}
-                                  >
-                                    剩餘數量
-                                  </th>
-                                  <th
-                                    className={cn(
-                                      'px-1.5 sm:px-2 py-2 font-medium text-right whitespace-nowrap',
-                                      STALL_DETAIL_TH_TOP,
-                                    )}
-                                  >
-                                    預估金額
-                                  </th>
-                                  <th
-                                    className={cn(
-                                      'px-1.5 sm:px-2 py-2 font-medium text-right whitespace-nowrap',
-                                      STALL_DETAIL_TH_TOP,
-                                    )}
-                                  >
-                                    售出金額
-                                  </th>
-                                  <th
-                                    className={cn(
-                                      'px-1.5 sm:px-2 py-2 font-medium text-right whitespace-nowrap',
-                                      STALL_DETAIL_TH_TOP,
-                                    )}
-                                  >
-                                    剩餘金額
-                                  </th>
-                                  <th
-                                    className={cn(
-                                      'px-1.5 sm:px-2 py-2 font-medium text-center whitespace-nowrap',
-                                      STALL_DETAIL_TH_TOP,
-                                    )}
-                                  >
-                                    單價
-                                  </th>
-                                  <th
-                                    className={cn(
-                                      'px-1.5 sm:px-2 py-2 font-medium text-center whitespace-nowrap',
-                                      STALL_DETAIL_TH_TOP,
-                                    )}
-                                  >
-                                    餘貨率
-                                  </th>
-                                </tr>
-                              </thead>
-                              <tbody>
-                                {stallDisplayItems.map((item) => {
-                                  const line = stallEditDraft.lines[item.id] ?? { out: '', remain: '' };
-                                  let c = computeLine(line.out, line.remain, item, { unitBasis: 'retail' });
-                                  const frozenR = Number(stallEditDraft.frozenRetailUnitPriceByItem?.[item.id]);
-                                  if (Number.isFinite(frozenR)) {
-                                    c = {
-                                      ...c,
-                                      estPrice: c.out * frozenR,
-                                      remValue: c.remain * frozenR,
-                                      soldRevenue: c.sold * frozenR,
-                                    };
-                                  }
-                                  const unitRetail = Number.isFinite(frozenR)
-                                    ? frozenR
-                                    : estimatedRetailPerPackage(item);
-                                  return (
-                                    <tr key={item.id} className="border-b border-zinc-800/60">
-                                      <td className="px-2 sm:px-3 py-2 text-zinc-200 whitespace-nowrap sticky left-0 bg-zinc-900 z-[2] shadow-[8px_0_10px_-10px_rgba(0,0,0,0.85)]">
-                                        {item.name}
-                                      </td>
-                                      <td className="px-1.5 sm:px-2 py-2 p-0">
-                                        <div className="flex flex-col items-center gap-0.5 max-w-[9rem] mx-auto">
-                                          <div className="flex items-center justify-center gap-0.5 w-full">
-                                            <button data-action="sold-plus"
-                                              type="button"
-                                              onClick={() => bumpStallLineValue(item.id, 'out', -1)}
-                                              disabled={stallQtyEffectiveNum(line.out) <= 0}
-                                              className="p-1.5 rounded border border-zinc-600 text-amber-500 hover:bg-zinc-800 disabled:opacity-30 disabled:cursor-not-allowed"
-                                              aria-label={`${item.name} 帶出減一`}
-                                            >
-                                              <Minus size={21} />
-                                            </button>
-                                            <input
-                                              type="text"
-                                              inputMode="decimal"
-                                              value={line.out}
-                                              onChange={(e) => setStallLineQtyInput(item.id, 'out', e.target.value)}
-                                              onFocus={(e) => e.currentTarget.select()}
-                                              className="w-12 min-w-0 text-center text-[1.3rem] font-bold tabular-nums text-amber-200 bg-zinc-900/80 border border-zinc-600 rounded py-1"
-                                              aria-label={`${item.name} 帶出數量，0～${STALL_MAX_Q.toLocaleString()}`}
-                                            />
-                                            <button
-                                              type="button"
-                                              onClick={() => bumpStallLineValue(item.id, 'out', 1)}
-                                              disabled={stallQtyEffectiveNum(line.out) >= STALL_MAX_Q}
-                                              className="p-1.5 rounded border border-zinc-600 text-amber-500 hover:bg-zinc-800 disabled:opacity-30 disabled:cursor-not-allowed"
-                                              aria-label={`${item.name} 帶出加一`}
-                                            >
-                                              <Plus size={21} />
-                                            </button>
-                                          </div>
-                                          <LiangJinQtyHint
-                                            liangQty={c.out}
-                                            pieceUnit={item.pieceUnit}
-                                            className="text-[13px] text-zinc-500"
-                                          />
-                                        </div>
-                                      </td>
-                                      <td className="px-1.5 sm:px-2 py-2 text-center tabular-nums text-zinc-300">
-                                        <span className="inline-flex flex-wrap items-center justify-center gap-x-0.5">
-                                          {c.remainUnfilled ? '—' : fmtLineQty(c.sold)}
-                                          {!c.remainUnfilled && (
-                                            <LiangJinQtyHint
-                                              liangQty={c.sold}
-                                              pieceUnit={item.pieceUnit}
-                                              className="text-[13px] sm:text-[0.975rem]"
-                                            />
-                                          )}
-                                        </span>
-                                      </td>
-                                      <td className="px-1.5 sm:px-2 py-2 p-0">
-                                        <div className="flex flex-col items-center gap-0.5 max-w-[9rem] mx-auto">
-                                          <div className="flex items-center justify-center gap-0.5 w-full">
-                                            <button data-action="left-plus"
-                                              type="button"
-                                              onClick={() => bumpStallLineValue(item.id, 'remain', -1)}
-                                              disabled={stallQtyEffectiveNum(line.remain) <= 0}
-                                              className="p-1.5 rounded border border-zinc-600 text-amber-500 hover:bg-zinc-800 disabled:opacity-30 disabled:cursor-not-allowed"
-                                              aria-label={`${item.name} 剩餘減一`}
-                                            >
-                                              <Minus size={21} />
-                                            </button>
-                                            <input
-                                              type="text"
-                                              inputMode="decimal"
-                                              value={line.remain}
-                                              onChange={(e) =>
-                                                setStallLineQtyInput(item.id, 'remain', e.target.value)
-                                              }
-                                              onFocus={(e) => e.currentTarget.select()}
-                                              className={cn(
-                                                'w-12 min-w-0 text-center text-[1.3rem] font-bold tabular-nums bg-zinc-900/80 border rounded py-1',
-                                                c.remainUnfilled
-                                                  ? 'border-amber-800/50 border-dashed text-zinc-400'
-                                                  : c.remain > 0
-                                                    ? 'border-rose-800/60 text-rose-300'
-                                                    : 'border-zinc-600 text-zinc-300',
-                                              )}
-                                              aria-label={`${item.name} 剩餘數量，0～${STALL_MAX_Q.toLocaleString()}`}
-                                            />
-                                            <button
-                                              type="button"
-                                              onClick={() => bumpStallLineValue(item.id, 'remain', 1)}
-                                              disabled={stallQtyEffectiveNum(line.remain) >= STALL_MAX_Q}
-                                              className="p-1.5 rounded border border-zinc-600 text-amber-500 hover:bg-zinc-800 disabled:opacity-30 disabled:cursor-not-allowed"
-                                              aria-label={`${item.name} 剩餘加一`}
-                                            >
-                                              <Plus size={21} />
-                                            </button>
-                                          </div>
-                                          {!c.remainUnfilled && (
-                                            <LiangJinQtyHint
-                                              liangQty={c.remain}
-                                              pieceUnit={item.pieceUnit}
-                                              className="text-[13px] text-zinc-500"
-                                            />
-                                          )}
-                                        </div>
-                                      </td>
-                                      <td className="px-1.5 sm:px-2 py-2 text-right tabular-nums text-zinc-300 whitespace-nowrap">
-                                        $ {Math.round(c.estPrice).toLocaleString()}
-                                      </td>
-                                      <td className="px-1.5 sm:px-2 py-2 text-right tabular-nums text-zinc-300 whitespace-nowrap">
-                                        {c.remainUnfilled
-                                          ? '—'
-                                          : `$ ${Math.round(c.soldRevenue).toLocaleString()}`}
-                                      </td>
-                                      <td className="px-1.5 sm:px-2 py-2 text-right tabular-nums text-zinc-300 whitespace-nowrap">
-                                        {c.remainUnfilled
-                                          ? '—'
-                                          : `$ ${Math.round(c.remValue).toLocaleString()}`}
-                                      </td>
-                                      <td className="px-1.5 sm:px-2 py-2 text-center tabular-nums text-amber-200/85 whitespace-nowrap">
-                                        {unitRetail.toLocaleString()}
-                                      </td>
-                                      <td className="px-1.5 sm:px-2 py-2 text-center tabular-nums text-amber-200/70 whitespace-nowrap">
-                                        {!c.leftRateValid ? (
-                                          '—'
-                                        ) : (
-                                          <span
-                                            className={cn(
-                                              c.leftRatePct > 40 && 'text-red-400 font-semibold',
-                                            )}
-                                          >
-                                            {formatStallLeftoverRate(c, line.remainSource)}
-                                          </span>
-                                        )}
-                                      </td>
-                                    </tr>
-                                  );
-                                })}
-                              </tbody>
-                            </table>
-                          ) : (
-                            <table className="w-full border-separate border-spacing-0 text-[14.3px] sm:text-[1.1375rem] min-w-[56rem]">
-                              <thead>
-                                <tr className="text-left text-zinc-500 border-b border-zinc-800 text-[13px] sm:text-[0.975rem] uppercase">
-                                  <th
-                                    className={cn(
-                                      'px-2 sm:px-3 py-2 font-medium',
-                                      STALL_DETAIL_TH_TOP_LEFT,
-                                    )}
-                                  >
-                                    品項
-                                  </th>
-                                  <th
-                                    className={cn(
-                                      'px-1.5 sm:px-2 py-2 font-medium text-center whitespace-nowrap',
-                                      STALL_DETAIL_TH_TOP,
-                                    )}
-                                  >
-                                    帶出數量
-                                  </th>
-                                  <th
-                                    className={cn(
-                                      'px-1.5 sm:px-2 py-2 font-medium text-center whitespace-nowrap',
-                                      STALL_DETAIL_TH_TOP,
-                                    )}
-                                  >
-                                    售出數量
-                                  </th>
-                                  <th
-                                    className={cn(
-                                      'px-1.5 sm:px-2 py-2 font-medium text-center whitespace-nowrap',
-                                      STALL_DETAIL_TH_TOP,
-                                    )}
-                                  >
-                                    剩餘數量
-                                  </th>
-                                  <th
-                                    className={cn(
-                                      'px-1.5 sm:px-2 py-2 font-medium text-right whitespace-nowrap',
-                                      STALL_DETAIL_TH_TOP,
-                                    )}
-                                  >
-                                    預估金額
-                                  </th>
-                                  <th
-                                    className={cn(
-                                      'px-1.5 sm:px-2 py-2 font-medium text-right whitespace-nowrap',
-                                      STALL_DETAIL_TH_TOP,
-                                    )}
-                                  >
-                                    售出金額
-                                  </th>
-                                  <th
-                                    className={cn(
-                                      'px-1.5 sm:px-2 py-2 font-medium text-right whitespace-nowrap',
-                                      STALL_DETAIL_TH_TOP,
-                                    )}
-                                  >
-                                    剩餘金額
-                                  </th>
-                                  <th
-                                    className={cn(
-                                      'px-1.5 sm:px-2 py-2 font-medium text-center whitespace-nowrap',
-                                      STALL_DETAIL_TH_TOP,
-                                    )}
-                                  >
-                                    單價
-                                  </th>
-                                  <th
-                                    className={cn(
-                                      'px-1.5 sm:px-2 py-2 font-medium text-center whitespace-nowrap',
-                                      STALL_DETAIL_TH_TOP,
-                                    )}
-                                  >
-                                    餘貨率
-                                  </th>
-                                </tr>
-                              </thead>
-                              <tbody>
-                                {tableRows.map(({ item, line, c, unitRetail }) => (
-                                  <tr key={item.id} className="border-b border-zinc-800/60">
-                                    <td className="px-2 sm:px-3 py-2 text-zinc-200 sticky left-0 bg-zinc-900 z-[2] shadow-[8px_0_10px_-10px_rgba(0,0,0,0.85)]">
-                                      {item.name}
-                                    </td>
-                                    <td className="px-1.5 sm:px-2 py-2 text-center tabular-nums text-zinc-300">
-                                      <span className="inline-flex flex-wrap items-center justify-center gap-x-0.5">
-                                        {fmtLineQty(c.out)}
-                                        <LiangJinQtyHint liangQty={c.out} pieceUnit={item.pieceUnit} className="text-[13px] sm:text-[0.975rem]" />
-                                      </span>
-                                    </td>
-                                    <td className="px-1.5 sm:px-2 py-2 text-center tabular-nums text-zinc-300">
-                                      <span className="inline-flex flex-wrap items-center justify-center gap-x-0.5">
-                                        {c.remainUnfilled ? '—' : fmtLineQty(c.sold)}
-                                        {!c.remainUnfilled && (
-                                          <LiangJinQtyHint
-                                            liangQty={c.sold}
-                                            pieceUnit={item.pieceUnit}
-                                            className="text-[13px] sm:text-[0.975rem]"
-                                          />
-                                        )}
-                                      </span>
-                                    </td>
-                                    <td className="px-1.5 sm:px-2 py-2 text-center tabular-nums text-zinc-300">
-                                      <span className="inline-flex flex-wrap items-center justify-center gap-x-0.5">
-                                        {c.remainUnfilled ? '—' : fmtLineQty(c.remain)}
-                                        {!c.remainUnfilled && (
-                                          <LiangJinQtyHint
-                                            liangQty={c.remain}
-                                            pieceUnit={item.pieceUnit}
-                                            className="text-[13px] sm:text-[0.975rem]"
-                                          />
-                                        )}
-                                      </span>
-                                    </td>
-                                    <td className="px-1.5 sm:px-2 py-2 text-right tabular-nums text-zinc-300 whitespace-nowrap">
-                                      $ {Math.round(c.estPrice).toLocaleString()}
-                                    </td>
-                                    <td className="px-1.5 sm:px-2 py-2 text-right tabular-nums text-zinc-300 whitespace-nowrap">
-                                      {c.remainUnfilled
-                                        ? '—'
-                                        : `$ ${Math.round(c.soldRevenue).toLocaleString()}`}
-                                    </td>
-                                    <td className="px-1.5 sm:px-2 py-2 text-right tabular-nums text-zinc-300 whitespace-nowrap">
-                                      {c.remainUnfilled
-                                        ? '—'
-                                        : `$ ${Math.round(c.remValue).toLocaleString()}`}
-                                    </td>
-                                    <td className="px-1.5 sm:px-2 py-2 text-center tabular-nums text-amber-200/85 whitespace-nowrap">
-                                      {unitRetail.toLocaleString()}
-                                    </td>
-                                    <td className="px-1.5 sm:px-2 py-2 text-center tabular-nums text-amber-200/70 whitespace-nowrap">
-                                      {!c.leftRateValid ? (
-                                        '—'
-                                      ) : (
-                                        <span
-                                          className={cn(c.leftRatePct > 40 && 'text-red-400 font-semibold')}
-                                        >
-                                          {formatStallLeftoverRate(c, line.remainSource)}
-                                        </span>
-                                      )}
-                                    </td>
-                                  </tr>
-                                ))}
-                              </tbody>
-                            </table>
-                          )}
-                          {!isStallEditThis && tableRows.length === 0 && (
-                            <p className="p-4 text-[1.1375rem] text-zinc-500">無明細。</p>
-                          )}
-                          </div>
-                        </div>
-                      </div>
+<section className="srPaper">
+<div className="srFlex"><b>商品明細</b><select aria-label="商品排序" value={sort} onChange={e=>sortBy(+e.target.value)}>{['原順序','銷量最高','銷額最高','餘貨率最高'].map((t,i)=><option key={t} value={i}>{t}</option>)}</select></div>
+<div className="srTabs">{['全部','售完','剩餘','異常'].map((t,i)=><button type="button" key={t} aria-pressed={kind===i} onClick={()=>pickKind(i)}>{t}</button>)}</div>
+<div className="srLine"><span>品項</span><span>帶出</span><span>售出</span><span>剩餘</span><span>餘貨率</span></div>
+{shown.map(({item,c,line,sold,unitRetail})=><details key={item.id}><summary className="srLine"><b>{item.name} ›</b><span>{c.out}</span><span>{c.remainUnfilled?'—':+sold.toFixed(3)}</span><span>{c.remainUnfilled?'—':c.remain}</span><strong className={c.leftRatePct>=30?'srRed':''}>{c.remainUnfilled?'—':c.leftRatePct.toFixed(1)+'%'}</strong></summary>
+<div className="srInset">{item.pieceUnit} · 單價 {cash(unitRetail)} · 預估 {cash(c.estPrice)}<br/>銷額 {c.remainUnfilled?'—':cash(c.soldRevenue)} · 剩餘 {c.remainUnfilled?'—':cash(c.remValue)} {line.remainSource==='estimated'?' · 估算':''}</div></details>)}
+{!shown.length&&<p>沒有符合的商品</p>}
+{isStallEditThis&&manualOpen&&!draftConflict&&!stallSaveBusy&&!orderDateSaving&&<Manual key={sourceRevisionMs} label={info.store+' · '+info.date} rows={allRows} out={(id,n)=>setStallLineQtyInput(id,'out',n)} save={(ids,n)=>ids.forEach(id=>setStallLineQtyInput(id,'remain',n))} review={()=>setManual(false)} close={()=>setManual(false)}/>}
+</section>
                     </>
                   )}
                 </div>
@@ -1493,7 +1033,7 @@ export default function SalesRecord({ userRole }: { userRole: UserRole }) {
         >
           <button
             type="button"
-            disabled={page <= 1}
+            disabled={!!stallEditId || page <= 1}
             onClick={() => setPage((p) => Math.max(1, p - 1))}
             className="min-h-10 px-3 py-2 rounded-lg border border-zinc-700 bg-zinc-900/80 text-sm text-zinc-200 disabled:opacity-40 disabled:cursor-not-allowed hover:border-zinc-600 hover:bg-zinc-800/90"
           >
@@ -1506,7 +1046,7 @@ export default function SalesRecord({ userRole }: { userRole: UserRole }) {
           </span>
           <button
             type="button"
-            disabled={page >= totalPages}
+            disabled={!!stallEditId || page >= totalPages}
             onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
             className="min-h-10 px-3 py-2 rounded-lg border border-zinc-700 bg-zinc-900/80 text-sm text-zinc-200 disabled:opacity-40 disabled:cursor-not-allowed hover:border-zinc-600 hover:bg-zinc-800/90"
           >
@@ -1517,7 +1057,7 @@ export default function SalesRecord({ userRole }: { userRole: UserRole }) {
         <p className="text-center text-xs text-zinc-600 tabular-nums">共 {filtered.length} 筆</p>
       ) : null}
 
-      {deleteModalId && (
+      {isSuperAdmin && deleteModalId && (
         <div
           className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/70"
           role="dialog"
@@ -1535,7 +1075,7 @@ export default function SalesRecord({ userRole }: { userRole: UserRole }) {
               永久刪除本筆訂單
             </h3>
             <p className="mt-3 text-sm text-zinc-400 leading-relaxed">
-              將從本機完全移除單號{' '}
+              將永久移除單號{' '}
               <span className="font-mono text-zinc-300">{deleteModalId}</span>
               （歷史訂單、訂單管理內之同一筆一併刪除）。盤點日若仍有其他關聯，銷售紀錄內之日期資料可能單獨保留。此操作無法還原。是否確定？
             </p>
@@ -1551,7 +1091,7 @@ export default function SalesRecord({ userRole }: { userRole: UserRole }) {
                 type="button"
                 onClick={() => {
                   const id = deleteModalId;
-                  if (!id) return;
+                  if (!id || !isSuperAdmin) return;
                   void (async () => {
                     if (await ordersApi.deleteOrderByIdFromAnyStore(id)) {
                       if (stallEditId === id) exitStallEdit();
