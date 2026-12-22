@@ -26,7 +26,6 @@ import { resolveOrderStoreLabel } from './orderStoreLabel';
 import { HQ_SCOPE_ID } from './dataScope';
 import { computeDirectStoreOperatingExpense } from './directStoreOperatingExpense';
 import {
-  listAccountingLedgerEntriesForMonth,
   ingredientSubSpendBreakdownForMonth,
   sumFoodExpenseCOGSAndSeasoningForMonth,
   listAccountingLedgerEntriesForScopeId,
@@ -197,8 +196,6 @@ export type AdminDashboardFinance = {
   /** 本月盤點落差／呆帳推估（依盤點日歸屬月） */
   stallGap: StallGapSummary;
 };
-
-const PROCUREMENT_LABEL = '進貨成本（直營／總部叫貨）';
 
 function resolveStallSnapshotForGap(o: OrderHistoryEntry) {
   if (o.stallCountSnapshot) return mergeSalesRecordWithCatalog(o.stallCountSnapshot);

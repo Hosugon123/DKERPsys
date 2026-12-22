@@ -60,7 +60,6 @@ import { isQuotaExceededError } from '../lib/localStorageGuard';
 import { RemoteWritePendingError } from '../lib/remoteWritePendingError';
 import { computeLine, aggregateStallKpis, roundProcurementQty, PROCUREMENT_QTY_MAX } from '../lib/stallMath';
 import {
-  formatSlashDateTimeFromIso,
   formatSlashYmdWithWeekdayFromYmd,
 } from '../lib/dateDisplay';
 import {

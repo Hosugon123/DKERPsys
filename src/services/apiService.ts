@@ -7,7 +7,7 @@ import {refreshRemoteBundleNow as refreshForReceipt} from './remoteSyncHub'
  * - UI 層應優先呼叫本檔公開之 async 方法，不直接 localStorage.setItem。
  * - remote：啟動時由 {@link initRemoteSyncOnAppLoad} 先 GET 合併本地；寫入後推送整包。
  */
-import { getStorageMode, type StorageMode } from './storageMode';
+import { getStorageMode } from './storageMode';
 import {
   awaitRemotePushIdle,
   assertRemoteStorageWritable,

@@ -4,7 +4,7 @@ import {records} from '../lib/qtyAudit'
 import {range,day,today,markets,presets,week} from '../salesDays'
 import './sr.css'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Receipt, Search, Package, ChevronDown, ChevronUp, Store, Minus, Plus, CalendarDays } from 'lucide-react';
+import { CalendarDays } from 'lucide-react';
 import type { UserRole } from './Orders';
 import {
   estimatedRetailPerPackage,
@@ -22,10 +22,8 @@ import {
   num,
   aggregateStallKpis,
   computeLine,
-  formatStallLeftoverRate,
   isStallRemainEntryValid,
   parseMoneyInputForLedgerGap,
-  roundProcurementQty,
 } from '../lib/stallMath';
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
 import { getSalesRecordForStatistics as getSalesRecord, mergeSalesRecordWithCatalog, type SalesRecordDaySnapshot } from '../lib/salesRecordStorage';
@@ -33,7 +31,6 @@ import { orders as ordersApi } from '../services/apiService';
 import type { OrderHistoryEntry, UpdateStallSnapshotResult } from '../lib/orderHistoryStorage';
 import {
   displayOrderCreatedByLabel,
-  displayOrderLastUpdatedByLabel,
   displayOrderStallCountCompletedByLabel,
   effectiveOrderDateYmd,
   getOrderStorageRevisionMs,
@@ -50,8 +47,6 @@ import {
 } from '../lib/dateDisplay';
 import { OrderWeekdayFilter } from '../components/OrderWeekdayFilter';
 import { cn } from '../lib/utils';
-import { StallCountOrderBadge } from '../components/StallCountOrderBadge';
-import { LiangJinQtyHint } from '../components/LiangJinQtyHint';
 import { resolveOrderStoreLabel } from '../lib/orderStoreLabel';
 import { HQ_SCOPE_ID } from '../lib/dataScope';
 import { useUnsavedWorkBlock } from '../hooks/useUnsavedWorkBlock';
@@ -61,12 +56,6 @@ import { WORK_DRAFT_IDS, clearWorkDraft, getWorkDraftOwnerKey, saveWorkDraft } f
 
 function money(n: number) {
   return n.toLocaleString('zh-TW', { maximumFractionDigits: 1 });
-}
-
-function fmtLineQty(n: number) {
-  if (!Number.isFinite(n)) return '—';
-  if (Number.isInteger(n)) return String(n);
-  return n.toLocaleString('zh-TW', { maximumFractionDigits: 4 });
 }
 
 /** 盤點明細表頭：垂直捲動時固定（品項欄另 sticky left） */
@@ -153,21 +142,6 @@ function sanitizeStallQtyTyping(raw: string): string {
   }
   if (wantsTrailingDot) return `${intPart}.`;
   return fracPart !== '' ? `${intPart}.${fracPart}` : intPart;
-}
-
-/** ±1／上下限判定用：已四捨五入至三位小數並夹在 0～STALL_MAX_Q */
-function stallQtyEffectiveNum(s: string | undefined): number {
-  const n = roundProcurementQty(num(String(s ?? '')));
-  return Math.min(STALL_MAX_Q, Math.max(0, n));
-}
-
-/** ±1 後寫入字串（與 StallInventory bump 格式化一致） */
-function formatStallBumpedQty(n: number): string {
-  if (!Number.isFinite(n) || n < 0) return '0';
-  const rounded = Math.min(STALL_MAX_Q, roundProcurementQty(n));
-  if (Number.isInteger(rounded)) return String(rounded);
-  const t = rounded.toFixed(4).replace(/\.?0+$/, '');
-  return t === '' ? '0' : t;
 }
 
 function resolveRecordSnapshot(order: Pick<OrderHistoryEntry, 'stallCountSnapshot' | 'stallCountBasisYmd' | 'scopeId' | 'actorUserId'>) {
@@ -568,28 +542,6 @@ const sum=(k:'due'|'actual'|'gap')=>valid.reduce((n,x)=>n+(x[k]??0),0)
         setStallSaveBusy(false);
       }
     })();
-  };
-
-  const bumpStallLineValue = (itemId: string, field: 'out' | 'remain', delta: number) => {
-    if (saveInFlightRef.current) return;
-    setStallEditDraft((prev) => {
-      if (!prev) return prev;
-      const current = stallQtyEffectiveNum(prev.lines[itemId]?.[field]);
-      const next = formatStallBumpedQty(current + delta);
-      return {
-        ...prev,
-        lines: {
-          ...prev.lines,
-          [itemId]: {
-            ...prev.lines[itemId],
-            out: prev.lines[itemId]?.out ?? '',
-            remain: prev.lines[itemId]?.remain ?? '',
-            [field]: next,
-            ...(field === 'remain' ? { remainSource: 'counted' as const } : {}),
-          },
-        },
-      };
-    });
   };
 
   const setStallLineQtyInput = (itemId: string, field: 'out' | 'remain', raw: string) => {

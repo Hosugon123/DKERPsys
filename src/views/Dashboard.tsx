@@ -3,10 +3,8 @@ import {resolveOrderStallStorageScopeId} from '../lib/scopedStallDateKey'
 import Sales from '../Sales'
 import {buildSalesDays,type Part} from '../salesDays'
 import {
-  useCallback,
   useEffect,
   useMemo,
-  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -25,13 +23,6 @@ import {
   Eye,
   X,
 } from 'lucide-react';
-import {
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-} from 'recharts';
 import { UserRole } from './Orders';
 import {
   DashboardMonthCustomRangePicker,
@@ -51,7 +42,6 @@ import {
   stallSalesBoardRowYmd,
   type StallGapSummary,
 } from '../lib/financeLib';
-import type { AccountingLedgerEntry } from '../lib/accountingLedgerStorage';
 import { computeDirectStoreOperatingExpense } from '../lib/directStoreOperatingExpense';
 import {
   usesDirectStoreOperatingExpenseModel,
@@ -76,7 +66,6 @@ import {
   orderCountsTowardStallEconomics,
   orderIsFranchiseBusinessScoped,
   orderIsHeadquartersDirectScoped,
-  orderMatchesSessionScope,
   resolveOrderDataScopeId,
   type OrderHistoryEntry,
 } from '../lib/orderHistoryStorage';
@@ -120,7 +109,6 @@ type DirectStallGapRangeMode = DashboardPeriodMode;
 /** 銷售數據區間：none＝不篩日期（全部已建檔營業日） */
 type StallSalesBoardRangeMode = { kind: 'none' } | DashboardPeriodMode;
 type BossStallSalesScope = 'direct' | 'all';
-type ExpenseShareRow = { id: number; name: string; amount: number; pct: number };
 const RANK_DEFAULT_LIMIT = 10;
 const STALL_SALES_BOARD_PAGE_SIZE = 10;
 const STALL_SALES_BOARD_MOBILE_PAGE_SIZE = 5;
@@ -153,24 +141,6 @@ function aggregateProductRevenue(
     revenue: r.revenue,
     pct: total > 0 ? (r.revenue / total) * 100 : 0,
   }));
-}
-
-function aggregateExpenseShareRows(
-  entries: AccountingLedgerEntry[],
-  startYmd: string,
-  endYmd: string,
-): ExpenseShareRow[] {
-  const byName = new Map<string, number>();
-  for (const e of entries) {
-    if (e.flowType !== 'expense') continue;
-    if (e.dateYmd < startYmd || e.dateYmd > endYmd) continue;
-    const name = e.subCategory?.trim() ? `${e.category} / ${e.subCategory.trim()}` : e.category;
-    byName.set(name, (byName.get(name) ?? 0) + e.amount);
-  }
-  const rows = Array.from(byName.entries()).map(([name, amount]) => ({ name, amount }));
-  rows.sort((a, b) => b.amount - a.amount);
-  const total = rows.reduce((s, r) => s + r.amount, 0);
-  return rows.map((r, i) => ({ id: i + 1, name: r.name, amount: r.amount, pct: pct(r.amount, total) }));
 }
 
 function RevenueRankingBars({

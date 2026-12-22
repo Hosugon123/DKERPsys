@@ -1,6 +1,6 @@
 import React,{useState as state} from 'react'
 import {AreaChart,Area,ResponsiveContainer,Tooltip,XAxis,YAxis,CartesianGrid} from 'recharts'
-import {SlidersHorizontal,Bookmark,Settings2,Download,ChevronRight,Sun,Moon} from 'lucide-react'
+import {SlidersHorizontal,Bookmark,Settings2,Download,ChevronRight} from 'lucide-react'
 import {buildSalesDays,roll,markets as hqMarkets,week,today,shift,range,presets,Row} from './salesDays'
 import './sales.css'
 const f=(n:number)=>Number.isFinite(n)?n.toLocaleString('en-US',{maximumFractionDigits:2}):'—',cash=(n:number)=>!Number.isFinite(n)?'—':(n<0?'−$':'$')+f(Math.abs(n)),pct=(n:number)=>!Number.isFinite(n)?'—':n.toFixed(1)+'%',delta=(a:number,b:number)=>b&&Number.isFinite(a)?(a>b?'+':'')+pct((a-b)/b*100):'—'

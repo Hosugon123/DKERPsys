@@ -20,7 +20,7 @@ import {
   memo,
   type MouseEvent,
 } from 'react';
-import { Package, X, Minus, Plus, ListOrdered, Store, ChevronDown, Printer } from 'lucide-react';
+import { Package, Minus, Plus, Store, ChevronDown, Printer } from 'lucide-react';
 import {
   DashboardMonthCustomRangePicker,
   resolveDashboardPeriodYmd,
@@ -35,7 +35,6 @@ import {
   formatSlashYmdWithWeekdayFromYmd,
   formatSlashDateTimeWithWeekdayFromIso,
   orderMatchesActiveWeekdaysFromYmd,
-  ymdDashToSlash,
 } from '../lib/dateDisplay';
 import { StallCountOrderBadge } from '../components/StallCountOrderBadge';
 import { LiangJinQtyHint } from '../components/LiangJinQtyHint';
@@ -61,13 +60,11 @@ import {
   type OrderHistoryLine,
   orderLineQtyMapsEqual,
   readOrderLinesByIdFromStores,
-  orderMatchesProcurementSoldReferenceScope,
   normalizeProcurementDeductionBasisOrderIds,
   type UpdateEditableOrderLinesResult,
 } from '../lib/orderHistoryStorage';
 import {
   getOrderStallDisplayEconomics,
-  getStallDisplayRetailEstAndRemain,
   type OrderStallDisplayEconomics,
 } from '../lib/orderStallDisplayRevenue';
 import {
@@ -1724,13 +1721,6 @@ function pickingErrorMessage(
     default:
       return '找不到此訂單。';
   }
-}
-
-function pickingStatusHint(status: 'idle' | 'dirty' | 'saving' | 'saved' | 'error'): string {
-  if (status === 'saving') return '正在儲存貨量...';
-  if (status === 'dirty') return '貨量尚未儲存，請按「儲存貨量」完成更新';
-  if (status === 'saved') return '貨量已儲存';
-  return '調整後請按「儲存貨量」';
 }
 
 export function parsePickQty(s: string) {

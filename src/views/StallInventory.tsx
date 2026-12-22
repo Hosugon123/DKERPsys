@@ -1,17 +1,13 @@
 import {Log as QtyLog} from '../QtyLog'
 import {record as recordQty} from '../lib/qtyAudit'
 import Thumb,{Manual} from '../Thumb'
-import { useCallback, useEffect, useMemo, useRef, useState, type SyntheticEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Boxes,
   CheckCircle2,
-  PackagePlus,
   ClipboardList,
   ChevronDown,
   X,
-  Minus,
-  Plus,
-  Wallet,
   Calculator,
 } from 'lucide-react';
 import type { UserRole } from './Orders';
@@ -31,7 +27,6 @@ import { WORK_DRAFT_IDS, clearWorkDraft, getWorkDraftOwnerKey } from '../lib/wor
 import {
   num,
   computeLine,
-  formatStallLeftoverRate,
   aggregateStallKpis,
   isStallRemainEntryValid,
   parseMoneyInputForLedgerGap,
@@ -55,7 +50,6 @@ import { resolveOrderStallStorageScopeId } from '../lib/scopedStallDateKey';
 import { cn } from '../lib/utils';
 import { RemoteWritePendingError } from '../lib/remoteWritePendingError';
 import { StallCountOrderBadge } from '../components/StallCountOrderBadge';
-import { LiangJinQtyHint } from '../components/LiangJinQtyHint';
 import {
   formatSlashDateTimeFromIso,
   formatSlashYmdWithWeekdayFromYmd,
@@ -71,11 +65,6 @@ import { resolveOrderStoreLabel } from '../lib/orderStoreLabel';
 
 function money(n: number) {
   return n.toLocaleString('zh-TW', { maximumFractionDigits: 1 });
-}
-
-/** 數量欄旁按鈕不搶焦點；避免虛擬鍵盤收起（touch + pointer／mouse）。 */
-function preventAdjacentInputBlurActivate(e: SyntheticEvent<Element>) {
-  e.preventDefault();
 }
 
 /** 叫貨單內部狀態「已完成」在攤上盤點語境顯示為「已出貨」 */
