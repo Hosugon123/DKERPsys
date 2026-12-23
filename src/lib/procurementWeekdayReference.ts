@@ -1,5 +1,5 @@
 import { franchiseeOwnerUserIdFromScopeId, getDataScopeContext } from './dataScope';
-import { addDaysYmd, parseYmd, ymd } from './stallInventoryStorage';
+import { addDaysYmd, parseYmd } from './stallInventoryStorage';
 import { stallSalesBoardRowYmd } from './financeLib';
 import { orderCountsTowardStallEconomics, orderMatchesProcurementSoldReferenceScope, resolveOrderDataScopeId, type OrderHistoryEntry } from './orderHistoryStorage';
 import {
@@ -336,11 +336,6 @@ export function ymdOnOrAfterWeekday(baseYmd: string, weekdayIdx: number): string
   return addDaysYmd(baseYmd, delta);
 }
 
-/** 預設：明天是星期幾，就選星期幾（常見「今天叫明天貨」） */
-export function defaultProcurementReferenceWeekdayIdx(): number {
-  return weekdayIdxMon0FromYmd(addDaysYmd(ymd(new Date()), 1));
-}
-
-export function defaultProcurementOrderDateYmd(): string {
-  return addDaysYmd(ymd(new Date()), 1);
+export function defaultProcurementOrderDateYmd(now = new Date()): string {
+  return now.toLocaleDateString('sv-SE', { timeZone: 'Asia/Taipei' });
 }

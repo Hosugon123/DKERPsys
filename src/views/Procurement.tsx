@@ -54,7 +54,6 @@ import {
   getPreferredProcurementBasisOrderId,
   setPreferredProcurementBasisOrderId,
   formatYmdWithWeekday,
-  ymd,
 } from '../lib/stallInventoryStorage';
 import { isQuotaExceededError } from '../lib/localStorageGuard';
 import { RemoteWritePendingError } from '../lib/remoteWritePendingError';
@@ -65,7 +64,6 @@ import {
 import {
   computeProcurementWeekdaySoldReference,
   defaultProcurementOrderDateYmd,
-  defaultProcurementReferenceWeekdayIdx,
   PROCUREMENT_REFERENCE_MODE_OPTIONS,
   procurementReferenceSoldRowLabel,
   PROCUREMENT_WEEKDAY_LABELS,
@@ -247,7 +245,7 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
   );
   /** 預計叫貨落在星期幾；售出參考依 referenceMode 對照歷史同星期幾 */
   const [referenceWeekdayIdx, setReferenceWeekdayIdx] = useState(
-    () => restoredProcurement?.referenceWeekdayIdx ?? defaultProcurementReferenceWeekdayIdx(),
+    () => restoredProcurement?.referenceWeekdayIdx ?? weekdayIdxMon0FromYmd(newOrderDateYmd),
   );
   /** 售出參考模式：最高／平均／上週／最低（預設上週） */
   const [referenceMode, setReferenceMode] = useState<ProcurementReferenceMode>(
@@ -410,7 +408,7 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
 
   const selectReferenceWeekday = useCallback((idx: number) => {
     setReferenceWeekdayIdx(idx);
-    setNewOrderDateYmd(ymdOnOrAfterWeekday(ymd(new Date()), idx));
+    setNewOrderDateYmd(ymdOnOrAfterWeekday(defaultProcurementOrderDateYmd(), idx));
   }, []);
 
   const syncOrderDateFromPicker = useCallback((ymdDash: string) => {
@@ -720,7 +718,7 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
         setCartDeductedAppliedQtyByBasisOrderId({});
         setStallBasisOrderIds([]);
         setPreferredProcurementBasisOrderId('');
-        setNewOrderDateYmd(ymd(new Date()));
+        syncOrderDateFromPicker(defaultProcurementOrderDateYmd());
         setSyncProcurementToLedger(false);
         setTimeout(() => setOrderSuccess(false), 3000);
       } catch (error) {

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { saveSalesRecord } from './salesRecordStorage';
-import { computeProcurementWeekdaySoldReference } from './procurementWeekdayReference';
+import { computeProcurementWeekdaySoldReference, defaultProcurementOrderDateYmd, weekdayIdxMon0FromYmd, ymdOnOrAfterWeekday } from './procurementWeekdayReference';
 import type { OrderHistoryEntry } from './orderHistoryStorage';
 
 const FRANCHISE_SCOPE = 'scope:franchisee:dk-ref-test';
@@ -490,4 +490,16 @@ describe('procurement weekday sold reference', () => {
     expect(min.outByProductId.get(PRODUCT_ID)).toBe(90);
     expect(max.sampleDayCount).toBe(2);
   });
+});
+
+it.each([
+  ['2026-12-22T15:59:59Z', '2026-12-22', 1],
+  ['2026-12-22T16:00:00Z', '2026-12-23', 2],
+  ['2026-12-27T16:01:00Z', '2026-12-28', 0],
+  ['2026-12-31T16:00:00Z', '2027-01-01', 4],
+] as const)('台灣當日批貨與參考星期 %s', (iso, date, weekday) => {
+  const actual = defaultProcurementOrderDateYmd(new Date(iso));
+  expect(actual).toBe(date);
+  expect(weekdayIdxMon0FromYmd(actual)).toBe(weekday);
+  expect(ymdOnOrAfterWeekday(actual, weekday)).toBe(date);
 });
