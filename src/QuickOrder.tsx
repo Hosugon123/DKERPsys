@@ -44,12 +44,12 @@ export default function QuickOrder({scope,items,cart,change,orders,date,role,car
  const previousScope=useRef(scope)
  useLayoutEffect(()=>{
    if(previousScope.current!==scope){
-     previousScope.current=scope;close();hold('');filter(false);sheet.current?.close()
+     previousScope.current=scope;close();sheet.current?.close()
    }
  },[scope])
  const [id,select]=useState(''),[raw,set]=useState(''),[fresh,replace]=useState(true),[jin,convert]=useState(false)
  const [left,hand]=useState(()=>localStorage.getItem('dk.quickHand')==='left')
- const [expand,show]=useState(false),[empty,filter]=useState(false)
+ const [expand,show]=useState(false)
  const [target,choose]=useState(''),[mode,method]=useState(-1)
  const [undo,remember]=useState<{before:Cart,after:Cart}|null>(null)
  const before=useRef(cart),sheet=useRef<HTMLDialogElement>(null),row=useRef<HTMLElement>(null),pad=useRef<HTMLDivElement>(null)
@@ -61,8 +61,7 @@ export default function QuickOrder({scope,items,cart,change,orders,date,role,car
    }
    return totals
  },[last])
- const [stepping,hold]=useState('')
- const list=items.filter(i=>!empty||!cart[i.id]||i.id===id||i.id===stepping)
+ const list=items
  const index=list.findIndex(i=>i.id===id),item=list[index],factor=jin?16:1
  const q=cart[id]||0
  function info(i:SupplyItem){
@@ -79,13 +78,12 @@ export default function QuickOrder({scope,items,cart,change,orders,date,role,car
  function bump(k:string,delta:number){
    const next={...cart},n=round((cart[k]||0)+delta)
    if(n)next[k]=n;else delete next[k]
-   if(empty)hold(k)
    if(id===k){set(String(n/factor));replace(true);before.current=cart}
    else if(id)close()
    remember({before:cart,after:next});change(next)
  }
  function open(i:SupplyItem,copy?:number){
-   hold('');if(i.id!==id)before.current=cart
+   if(i.id!==id)before.current=cart
    select(i.id);convert(false);replace(true);set(String(copy??cart[i.id]??0))
    if(copy!=null){
      const next={...cart,[i.id]:copy}
@@ -105,7 +103,7 @@ export default function QuickOrder({scope,items,cart,change,orders,date,role,car
    align()
    const obs=new ResizeObserver(align);obs.observe(pad.current)
    return ()=>obs.disconnect()
- },[id,!!item,expand,empty,reference.mode,weekday])
+ },[id,!!item,expand,reference.mode,weekday])
  function pick(key:string){
    if(key==='下一項'){if(list[index+1])open(list[index+1]);else close();return}
    if(key==='上項'){if(index>0)open(list[index-1]);return}
@@ -113,7 +111,7 @@ export default function QuickOrder({scope,items,cart,change,orders,date,role,car
    if(v!=null){put(v);replace(key==='清零')}
  }
  function preview(k:string){close();choose(k);method(-1);sheet.current?.showModal()}
- const changes=mode<0?[]:list.filter(i=>target?target===i.id:!empty||!cart[i.id]).flatMap(i=>{
+ const changes=mode<0?[]:list.filter(i=>!target||target===i.id).flatMap(i=>{
    const n=info(i).values[mode]
    return n!=null&&n>0&&n<=max&&n!==cart[i.id]?[{i,n}]:[]
  })
@@ -128,20 +126,17 @@ export default function QuickOrder({scope,items,cart,change,orders,date,role,car
    <select value={weekday} aria-label="參考星期（連動叫貨日期）" onChange={e=>{keepPosition();onDay(+e.target.value)}}>
     {days.map((d,i)=><option key={d} value={i}>{d}</option>)}
    </select>
-   <button aria-pressed={empty} aria-label={empty?'顯示全部品項':'只看未填'} onClick={()=>{keepPosition();hold('');filter(!empty)}}>{empty?'全部':'未填'}</button>
-   <button aria-pressed={expand} aria-label={expand?'收合全部數據':'展開全部數據'} onClick={()=>{keepPosition();show(!expand)}}>{expand?'收合':'數據'}</button>
+   <button className="qoData" aria-expanded={expand} aria-pressed={expand} aria-label={expand?'收合全部數據':'展開全部數據'} onClick={()=>{keepPosition();show(!expand)}}>{expand?'收合':'全部數據'}</button>
  </div>
  return <div className="qo" ref={root}>
  {dock&&!item&&createPortal(controls,dock)}
- {actions&&createPortal(<button className="qoOptions" onClick={()=>menu.current?.showModal()}>更多</button>,actions)}
+ {actions&&createPortal(<><button className="qoBatch" type="button" disabled={!list.length} onClick={()=>preview('')}>整批帶入</button><button className="qoOptions" type="button" aria-label="更多叫貨操作" onClick={()=>menu.current?.showModal()}>•••</button></>,actions)}
  <dialog ref={menu} className="qoMenu" aria-label="叫貨操作">
  <b>叫貨操作</b>
- <button onClick={()=>{menu.current?.close();preview('')}}>整批帶入</button>
  <button disabled={!same} onClick={()=>{if(undo&&same){close();change(undo.before);remember(null);menu.current?.close()}}}>復原</button>
  <button disabled={!Object.keys(cart).length} onClick={()=>{if(window.confirm('確定清空所有分類的叫貨數量？')){remember({before:cart,after:{}});change({});menu.current?.close()}}}>清空全部數量</button>
  <button onClick={()=>menu.current?.close()}>返回</button></dialog>
- <small>叫貨 {date.slice(5).replace('-','/')}（{days[weekday]}） · {empty?'只看未填':'目前清單'} {list.length} 項</small>
- {!list.length&&empty&&<p>沒有未填品項</p>}
+ <small>叫貨 {date.slice(5).replace('-','/')}（{days[weekday]}） · 目前清單 {list.length} 項</small>
  {list.map(i=>{
  const amount=(v?:number)=>f(v)+jinHint(v,unit(i))
  const k=i.id,{r,values}=info(i),[weekOut,avg,prev,sug]=values,n=cart[k]||0,rem=carry[k]||0
@@ -175,13 +170,14 @@ export default function QuickOrder({scope,items,cart,change,orders,date,role,car
  <button className="qoGold" style={{gridColumn:left?1:4,gridRow:'3/5'}} onClick={()=>pick('下一項')}>{index===list.length-1?'完成':'下一項'}</button></div>
  </div></>}
  <dialog ref={sheet} aria-label="帶入預覽"><b>{target?list.find(i=>i.id===target)?.name:'目前清單 '+list.length+' 項'} · {mode<0?'帶入方式':modes[mode]}</b>
- <p>只更新有正數資料的品項，其他保留。帶入的是叫貨量，請核對前次剩貨。</p>
+ <p>{target?'': '只套用目前分類與搜尋結果。'}沒有資料或數量為 0 的品項會保留原值，請核對前次剩貨。</p>
  {mode<0?<>{modes.map((m,k)=><button key={m} onClick={()=>method(k)}>{m} {k===2&&last?effectiveOrderDateYmd(last):''} ›</button>)}<small>平均採同星期有帶出且已盤點的日子。建議取均售與上週售出的平均，記錄早於 22 時售完時加 10%，四捨五入。可能含估算。</small></>:<>
  <div className="qoReview">{changes.map(({i,n})=><p key={i.id}>{i.name}　{f(cart[i.id]||0)}{jinHint(cart[i.id]||0,unit(i))} → {f(n)} {unit(i)}{jinHint(n,unit(i))} {rows.get(i.id)?.estimated?'（含估）':''}</p>)}</div>
  <button disabled={!changes.length} className="qoGold" onClick={()=>{
  const next={...cart};for(const {i,n} of changes)next[i.id]=n
  remember({before:cart,after:next});change(next);sheet.current?.close()
  }}>{changes.length?'確認套用 '+changes.length+' 項':'無可套用的變更'}</button></>}
+ {mode>=0&&<button onClick={()=>method(-1)}>重選帶入方式</button>}
  <button onClick={()=>sheet.current?.close()}>取消</button></dialog>
  </div>
 }

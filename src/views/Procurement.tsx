@@ -1661,7 +1661,11 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
             </select>
           </div>}
 
-          <div className="flex flex-row flex-nowrap items-center gap-1.5 lg:shrink-0 lg:border-l lg:border-zinc-800/80 lg:pl-2.5">
+          <div className={rapid?'qoCheckout':'flex flex-row flex-nowrap items-center gap-1.5 lg:shrink-0 lg:border-l lg:border-zinc-800/80 lg:pl-2.5'}>
+            {rapid?<button type="button" className="qoCart" aria-label="展開購物車" onClick={()=>setTray(true)}>
+              <span><b>{previewLines.length} 項</b>　批貨 ${totalPayablePrice.toLocaleString()}</span>
+              <span>售完 ${soldOutRetailEstimate.toLocaleString()} ︿</span>
+            </button>:<>
             <button className="studio basket" type="button" onClick={()=>setTray(true)} aria-label="展開購物車">{previewLines.length} 項 ↑</button>
             <ShoppingBasket className="text-amber-500 shrink-0 self-center lg:w-5 lg:h-5" size={18} aria-hidden />
             <div className="flex-1 min-w-0 flex flex-col justify-center">
@@ -1685,8 +1689,9 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
                 </span>
               </div>
             </div>
-            <div className="flex shrink-0 gap-1 items-stretch">
-              {rapid?<div ref={setActions}/>:<button data-action="clear"
+            </>}
+            <div className={rapid?'contents':'flex shrink-0 gap-1 items-stretch'}>
+              {rapid?<div className="contents" ref={setActions}/>:<button data-action="clear"
                 type="button"
                 onClick={() => {
                   setCart({});
