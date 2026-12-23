@@ -185,3 +185,4 @@ html.dk .uio-touch-host:has(~ .rail){padding-bottom:10px}
     min-height:0;
   }
 }
+html.dk[data-dk-keyboard] .dk-shell .rail{display:none!important}
