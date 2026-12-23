@@ -1,6 +1,6 @@
 import Receive from './Receive'
 import CheckGoods from './CheckGoods'
-import {jinHint} from './lib/liangJinQty'
+import {jinHint,referenceQty} from './lib/liangJinQty'
 import {setSupplyItemOverride} from './lib/userCatalogState'
 import {BASE_SUPPLY_ITEMS} from './lib/supplyCatalog'
 import {it,expect,vi} from 'vitest'
@@ -123,4 +123,14 @@ it('shows exact jin on receipt, each store and shipping total without converting
  expect(host.textContent?.match(/3.5 斤/g)).toHaveLength(2)
  expect(host.textContent).toContain('112 兩（7 斤）')
  await act(async()=>root.unmount())
+})
+
+it('rounds reference units before converting to jin without changing actual weights or suggestions',()=>{
+ expect(referenceQty(80.355,'兩')).toBe('80（5 斤）')
+ expect(referenceQty(67.656,'兩')).toBe('68（4.25 斤）')
+ expect(referenceQty(12.699,'兩')).toBe('13（0.8125 斤）')
+ expect(referenceQty(71.5,'片')).toBe('72')
+ expect(referenceQty(undefined,'兩')).toBe('—')
+ expect(jinHint(80.355,'兩')).toBe('（5.0221875 斤）')
+ expect(suggested({total:50,count:3})).toBe(20)
 })

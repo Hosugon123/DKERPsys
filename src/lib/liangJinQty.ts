@@ -24,3 +24,10 @@ export function jinHint(qty:number|string|undefined,unit?:string|null) {
   const jin=formatJinFromLiangQty(Number(qty))
   return jin?'（'+jin+' 斤）':''
 }
+
+/** 只簡化叫貨參考值，斤數與畫面上的整兩一致。 */
+export function referenceQty(value:number|undefined,unit?:string|null){
+  if(value==null)return '—'
+  const qty=Math.round(value)
+  return qty.toLocaleString('zh-TW')+jinHint(qty,unit)
+}

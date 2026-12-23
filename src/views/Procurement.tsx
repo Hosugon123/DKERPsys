@@ -1,4 +1,4 @@
-import {jinHint} from '../lib/liangJinQty'
+import {jinHint,referenceQty} from '../lib/liangJinQty'
 import QuickOrder from '../QuickOrder';
 import { viewportBottom } from '../lib/standaloneFrame';
 import {
@@ -1473,10 +1473,10 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
                         weekdaySoldRef.outByProductId.has(catalogItem.id)) ? (
                         <>
                           {weekdaySoldRef.estimatedProductIds.has(catalogItem.id) && <span className="text-xs">估 </span>}
-                          {(weekdaySoldRef.soldByProductId.get(catalogItem.id) ?? 0).toLocaleString()}{jinHint(weekdaySoldRef.soldByProductId.get(catalogItem.id)??0,priceUnit)}
+                          {referenceQty(weekdaySoldRef.soldByProductId.get(catalogItem.id)??0,priceUnit)}
                           <span className="text-zinc-500">/</span>
                           <span className="text-emerald-300/90">
-                            {(weekdaySoldRef.outByProductId.get(catalogItem.id) ?? 0).toLocaleString()}{jinHint(weekdaySoldRef.outByProductId.get(catalogItem.id)??0,priceUnit)}
+                            {referenceQty(weekdaySoldRef.outByProductId.get(catalogItem.id)??0,priceUnit)}
                           </span>
                         </>
                       ) : (

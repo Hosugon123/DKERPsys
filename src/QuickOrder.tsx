@@ -3,7 +3,7 @@ import {useState,useRef,useMemo,useLayoutEffect} from 'react'
 import {PROCUREMENT_REFERENCE_MODE_OPTIONS as options,PROCUREMENT_WEEKDAY_LABELS as days,quickHistory,type ProcurementWeekdaySoldRef} from './lib/procurementWeekdayReference'
 import {effectiveOrderDateYmd,loadOrderHistory,orderMatchesProcurementSoldReferenceScope,type OrderHistoryEntry} from './lib/orderHistoryStorage'
 import {estimatedRetailPerPackage,procurementCheckoutUnitPrice,supplyItemPriceUnitLabel as unit,userRoleToSupplyRetailView,type SupplyItem} from './lib/supplyCatalog'
-import {jinHint,pieceUnitIsLiang} from './lib/liangJinQty'
+import {jinHint,pieceUnitIsLiang,referenceQty} from './lib/liangJinQty'
 import {roundProcurementQty as round,PROCUREMENT_QTY_MAX as max} from './lib/stallMath'
 import type {UserRole} from './views/Orders'
 import './quickOrder.css'
@@ -146,6 +146,7 @@ export default function QuickOrder({scope,items,cart,change,orders,date,role,car
  <button onClick={()=>menu.current?.close()}>返回</button></dialog>
  <small>叫貨 {date.slice(5).replace('-','/')}（{days[weekday]}） · 目前清單 {list.length} 項</small>
  {list.map(i=>{
+ const refQty=(v?:number)=>referenceQty(v,unit(i))
  const amount=(v?:number)=>f(v)+jinHint(v,unit(i))
  const k=i.id,{r,values}=info(i),[weekOut,avg,prev,sug]=values,n=cart[k]||0,rem=carry[k]||0
  const out=selected==='lastWeek'?weekOut:reference.outByProductId.get(k)
@@ -153,17 +154,17 @@ export default function QuickOrder({scope,items,cart,change,orders,date,role,car
  const remain=out!=null&&sold!=null?round(out-sold):undefined
  return <article key={k} ref={k===id?row:null} aria-current={k===id}>
  <div className="qoLine"><div><b>{i.name}</b> <small>{unit(i)}</small></div>
- <button disabled={!out||out>max} aria-label={i.name+' '+period+' 帶出 '+amount(out)} onClick={()=>open(i,out)}>帶出 {amount(out)}</button></div>
+ <button disabled={!out||out>max} aria-label={i.name+' '+period+' 帶出 '+refQty(out)} onClick={()=>open(i,out)}>帶出 {refQty(out)}</button></div>
  <div className="qoSteps">
  <button type="button" aria-label={i.name+' 減一'+unit(i)} disabled={!n} onClick={()=>bump(k,-1)}>−</button>
  <button className="qoQty" aria-label={i.name+' 叫貨數量 '+amount(n)} onClick={()=>open(i)}>{f(n)}<small>{jinHint(n,unit(i))}</small></button>
  <button type="button" aria-label={i.name+' 加一'+unit(i)} disabled={n>=max} onClick={()=>bump(k,1)}>＋</button></div>
- <small className="qoResult">{period} · 售 {amount(sold)} · 剩 {amount(remain)}{reference.estimatedProductIds.has(k)?'（含估）':''}</small>
+ <small className="qoResult">{period} · 售 {refQty(sold)} · 剩 {refQty(remain)}{reference.estimatedProductIds.has(k)?'（含估）':''}</small>
  <div className="qoTrack"><div style={{width:(out&&sold!=null?sold/out*100:0)+'%'}}/></div>
- <details open={expand||undefined} key={String(expand)}><summary>均售 {amount(avg)}　建議 {amount(sug)} {rem>0?' · 餘 '+amount(rem):''}</summary>
- <div className="qoStats"><span>上週剩餘率 {weekOut&&r?.remain!=null?(100*r.remain/weekOut).toFixed(1)+'%':'—'}</span><span>最高售出 {r?.count?amount(r.peak):'—'}</span>
+ <details open={expand||undefined} key={String(expand)}><summary>均售 {refQty(avg)}　建議 {amount(sug)} {rem>0?' · 餘 '+amount(rem):''}</summary>
+ <div className="qoStats"><span>上週剩餘率 {weekOut&&r?.remain!=null?(100*r.remain/weekOut).toFixed(1)+'%':'—'}</span><span>最高售出 {r?.count?refQty(r.peak):'—'}</span>
  <span>上週售完 {r?.time||'—'}</span><span>上次叫貨 {amount(prev)}</span><span>前次剩貨 {amount(rem)}</span><span>預計帶出 {amount(n+rem)}</span>
- <span>上週帶出 {amount(weekOut)}</span><span>有效樣本 {r?.count||0} 天</span></div>
+ <span>上週帶出 {refQty(weekOut)}</span><span>有效樣本 {r?.count||0} 天</span></div>
  <small>{prices(i,n)} · 單位預售 {money(estimatedRetailPerPackage(i))}</small> <button onClick={()=>preview(k)}>單項帶入</button></details>
  </article>})}
  {item&&<><div style={{height:'min(420px,80dvh)'}}/><div className="qoPad" ref={pad}>
