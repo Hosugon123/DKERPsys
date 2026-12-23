@@ -9,7 +9,7 @@ import type {UserRole} from './views/Orders'
 import './quickOrder.css'
 
 type Cart=Record<string,number>
-type Props={scope:string,items:SupplyItem[],cart:Cart,change:(c:Cart)=>void,orders:OrderHistoryEntry[],date:string,role:UserRole,carry:Cart,reference:ProcurementWeekdaySoldRef,batchHost:HTMLDivElement|null,dock:HTMLDivElement|null,actions:HTMLDivElement|null,weekday:number,onDay:(day:number)=>void,onMode:(mode:ProcurementWeekdaySoldRef["mode"])=>void,tick:number}
+type Props={scope:string,items:SupplyItem[],cart:Cart,change:(c:Cart)=>void,orders:OrderHistoryEntry[],date:string,role:UserRole,carry:Cart,reference:ProcurementWeekdaySoldRef,dock:HTMLDivElement|null,actions:HTMLDivElement|null,weekday:number,onDay:(day:number)=>void,onMode:(mode:ProcurementWeekdaySoldRef["mode"])=>void,tick:number}
 const f=(n?:number)=>n==null?'—':n.toLocaleString('zh-TW',{maximumFractionDigits:3})
 const money=(x:number)=>'$'+x.toLocaleString('zh-TW',{maximumFractionDigits:2})
 const modes=['上週同日帶出','同星期平均售出','上次叫貨','建議叫貨量']
@@ -22,7 +22,7 @@ export function suggested(avg:number|undefined,sold:number|undefined,time?:strin
   const early=time&&/^([01]\d|2[0-3]):[0-5]\d$/.test(time)&&time<'22:00'
   return Math.round((avg+(sold??avg))/2*(early?1.1:1))
 }
-export default function QuickOrder({scope,items,cart,change,orders,date,role,carry,reference,batchHost,dock,actions,weekday,onDay,onMode,tick}:Props){
+export default function QuickOrder({scope,items,cart,change,orders,date,role,carry,reference,dock,actions,weekday,onDay,onMode,tick}:Props){
  const {rows,last}=useMemo(()=>{
    const last=loadOrderHistory().filter(o=>o.status!=='已取消'&&effectiveOrderDateYmd(o)<=date&&orderMatchesProcurementSoldReferenceScope(o)).sort((a,b)=>Date.parse(b.createdAt)-Date.parse(a.createdAt))[0]
    return {...quickHistory(date,orders,userRoleToSupplyRetailView(role)),last}
@@ -139,7 +139,7 @@ export default function QuickOrder({scope,items,cart,change,orders,date,role,car
  </div>
  return <div className="qo" ref={root}>
  {dock&&!item&&createPortal(controls,dock)}
- {batchHost&&createPortal(<button className="qoBatch" type="button" disabled={!list.length} onClick={()=>preview('')}>整批帶入</button>,batchHost)}
+ <button className="qoBatch" type="button" disabled={!list.length} onClick={()=>preview('')}>整批帶入</button>
  {actions&&createPortal(<button className="qoOptions" type="button" aria-label="更多叫貨操作" onClick={()=>menu.current?.showModal()}>•••</button>,actions)}
  <dialog ref={menu} className="qoMenu" aria-label="叫貨操作">
  <b>叫貨操作</b>

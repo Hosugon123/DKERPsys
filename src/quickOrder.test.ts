@@ -68,6 +68,7 @@ for(const role of ['admin','franchisee','employee'] as const)it(role+' quick edi
  await click('.qo article b')
  expect(q('.qoPad')).toBeNull()
  expect(q('.procurement-checkout-dock .qoBatch')).toBeNull()
+ expect(q('.studio.quick + div .qoBatch')).toBeTruthy()
  await click('.qoQty')
  await click('.qo article:nth-of-type(2) .qoQty')
  expect(q('.qo article:nth-of-type(2)').getAttribute('aria-current')).toBe('true')

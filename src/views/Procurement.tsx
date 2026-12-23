@@ -191,7 +191,6 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
   const [quick,setQuick]=useState(()=>localStorage.getItem('dk.orderLayout')!=='grid');
   const rapid=isNarrow&&quick;
   const [dock,setDock]=useState<HTMLDivElement|null>(null)
-  const [batchHost,setBatchHost]=useState<HTMLDivElement|null>(null)
   const [actions,setActions]=useState<HTMLDivElement|null>(null)
   const restoredProcurement = useRestoreWorkDraft<ProcurementWorkDraft>(WORK_DRAFT_IDS.procurement);
   /** 僅超級管理員可編輯品項、批價、零售；加盟主可編輯本店零售參考價。 */
@@ -914,12 +913,11 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
       )}
     >
       <div className={Style.Toolbar}>
-        <div className={rapid ? "flex items-center justify-between gap-2" : undefined}>
+        <div>
           <h2 className={Style.Title}>
             <ShoppingBasket className="text-amber-500 shrink-0" size={26} />
             批貨與下單
           </h2>
-          {rapid&&<div ref={setBatchHost}/>}
         </div>
         {isSuperAdmin ? (
           <div className={Style.Tabs}>
@@ -1381,7 +1379,7 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
       )}
 
       {rapid?<div key={submissionId+stallBasisOrderIds.join(',')+cartDeductedBasisOrderId}>
-        <QuickOrder batchHost={batchHost} dock={dock} actions={actions} weekday={referenceWeekdayIdx} onDay={selectReferenceWeekday} onMode={setReferenceMode}
+        <QuickOrder dock={dock} actions={actions} weekday={referenceWeekdayIdx} onDay={selectReferenceWeekday} onMode={setReferenceMode}
         scope={activeCategory+":"+query} items={visibleItems.filter(i=>i.name.includes(query.trim()))} cart={effectiveCart}
         change={next=>{if(!checkoutInFlightRef.current){setCart(next);setQtyInputDraft({})}}}
         role={userRole} date={newOrderDateYmd} carry={carryoverRemainByItem} orders={basisOrdersList}
