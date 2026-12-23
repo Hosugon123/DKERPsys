@@ -22,7 +22,7 @@
 .dk .qoReview{max-height:40dvh;overflow:auto}
 .dk .qoPad{position:fixed;bottom:0;left:0;right:0;background:var(--card);padding:3px 10px max(8px,env(safe-area-inset-bottom));border-top:2px solid var(--edge);border-radius:18px 18px 0 0;box-shadow:0 -5px 18px #1020401a;z-index:48;max-height:78dvh;overflow:auto}
 .dk .qoKeys{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
-.dk .qoKeys button{font-size:19px;min-height:clamp(42px,6dvh,56px)}
+.dk .qoKeys button{font-size:19px;min-height:clamp(40px,5.4dvh,48px)}
 .dk .qoPad .qoBar button:nth-child(n+4){background:var(--warm);color:var(--a)}
 .dk [data-view=procurement]:has(.qoPad) .procurement-checkout-dock{display:none}
 .dk .qoSteps{display:grid;grid-template-columns:clamp(54px,18vw,82px) minmax(0,1fr) clamp(54px,18vw,82px);gap:6px;margin:6px 0}
@@ -32,25 +32,29 @@
 .dk .qoSteps small{display:block}
 .dk .qoLine button{max-width:60%}
 .dk .qoControls{display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) minmax(0,1.3fr) minmax(74px,1.8fr);gap:2px;align-items:center}
-.dk .qoControls :is(button,select),.dk .qoOptions{padding:0!important;min-width:0!important;min-height:42px;width:100%;font-size:14px!important;font-weight:700;line-height:1.2;text-align:center;color:var(--fg);background:var(--in);border-radius:8px;white-space:nowrap}
+.dk .qoControls :is(button,select),.dk .qoOptions{padding:0!important;min-width:0!important;min-height:36px;width:100%;font-size:14px!important;font-weight:700;line-height:1.2;text-align:center;color:var(--fg);background:var(--in);border-radius:8px;white-space:nowrap}
 .dk .qoControls select{appearance:none;text-align-last:center;border:1px solid var(--edge);text-decoration:underline;text-underline-offset:4px}
 .dk .qoControls button[aria-pressed=true]{background:#ffc65d;color:#362000;box-shadow:inset 0 0 0 1px #e9ab34}
 .dk .qoControls button.qoData:not([aria-pressed=true]){background:var(--warm);color:var(--a)}
 .dk .qoControls .qoData:after{content:"⌄";margin-left:3px}
 .dk .qoControls .qoData[aria-expanded=true]:after{content:"⌃"}
-.dk .qoCheckout{display:grid;grid-template-columns:clamp(84px,24vw,110px) minmax(0,1fr) 42px clamp(62px,17vw,82px);gap:5px;align-items:stretch}
+.dk .qoCheckout{display:grid;grid-template-columns:minmax(0,1fr) 42px clamp(62px,17vw,82px);gap:5px;align-items:stretch}
 .dk .qoCheckout .contents{display:contents}
-.dk .qoCheckout button{height:auto;min-height:48px;padding:2px 4px;line-height:1.25;border-radius:11px}
-.dk .qoCheckout .qoBatch{grid-area:1/1;font-size:16px;font-weight:800;white-space:nowrap;background:var(--warm);color:var(--a);border:1px solid currentColor}
-.dk .qoCheckout .qoCart{grid-area:1/2;min-width:0;text-align:left;font-size:12px;color:var(--dim);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.dk .qoCheckout button{height:auto;min-height:40px;padding:2px 4px;line-height:1.25;border-radius:11px}
+.dk .qoBatch{min-height:44px;padding:0 12px;border-radius:12px;font-size:16px;font-weight:800;white-space:nowrap;background:var(--warm);color:var(--a);border:1px solid currentColor}
+.dk .qoCheckout .qoCart{grid-area:1/1;display:flex;align-items:center;flex-wrap:wrap;column-gap:10px;min-width:0;text-align:left;font-size:12px;color:var(--dim);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .dk .qoCart span{display:block}
 .dk .qoCart b{color:var(--a)}
-.dk .qoCheckout .qoOptions{grid-area:1/3}
-.dk .qoCheckout [data-action=submit]{grid-area:1/4;font-weight:800;font-size:16px}
+.dk .qoCheckout .qoOptions{grid-area:1/2}
+.dk .qoCheckout [data-action=submit]{grid-area:1/3;font-weight:800;font-size:16px}
 .dk .qoCheckout [data-action=submit] svg{display:none}
 .dk .qoCheckout button:active{filter:brightness(.88)}
-@media(max-width:360px){.dk .qoCheckout{grid-template-columns:78px minmax(0,1fr) 38px 53px;gap:3px}.dk .qoCheckout .qoCart{font-size:11px}.dk .qoCheckout .qoBatch{font-size:15px}}
+@media(max-width:360px){.dk .qoCheckout{grid-template-columns:minmax(0,1fr) 38px 53px;gap:3px}.dk .qoCheckout .qoCart{font-size:11px}.dk .qoBatch{font-size:15px;padding-inline:8px}}
 .dk .qoEditing small{display:block;line-height:1.2}
 .dk .qoEditing button{padding-inline:6px}
 .dk .qoResult{display:block;overflow-wrap:anywhere}
 .dk dialog.qoMenu{margin:auto auto max(8px,env(safe-area-inset-bottom))}
+
+.dk .procurement-checkout-dock>div:has(.qoCheckout){padding:3px 6px;gap:3px}
+.dk .qoPad .qoClose{width:100%;min-height:44px;margin-top:5px;background:var(--warm);color:var(--a);font-size:16px;font-weight:800}
+.dk .qoPad :is(.qoBar,.qoEditing){margin:4px 0}

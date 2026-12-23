@@ -9,7 +9,7 @@ import type {UserRole} from './views/Orders'
 import './quickOrder.css'
 
 type Cart=Record<string,number>
-type Props={scope:string,items:SupplyItem[],cart:Cart,change:(c:Cart)=>void,orders:OrderHistoryEntry[],date:string,role:UserRole,carry:Cart,reference:ProcurementWeekdaySoldRef,dock:HTMLDivElement|null,actions:HTMLDivElement|null,weekday:number,onDay:(day:number)=>void,onMode:(mode:ProcurementWeekdaySoldRef["mode"])=>void,tick:number}
+type Props={scope:string,items:SupplyItem[],cart:Cart,change:(c:Cart)=>void,orders:OrderHistoryEntry[],date:string,role:UserRole,carry:Cart,reference:ProcurementWeekdaySoldRef,batchHost:HTMLDivElement|null,dock:HTMLDivElement|null,actions:HTMLDivElement|null,weekday:number,onDay:(day:number)=>void,onMode:(mode:ProcurementWeekdaySoldRef["mode"])=>void,tick:number}
 const f=(n?:number)=>n==null?'—':n.toLocaleString('zh-TW',{maximumFractionDigits:3})
 const money=(x:number)=>'$'+x.toLocaleString('zh-TW',{maximumFractionDigits:2})
 const modes=['上週同日帶出','同星期平均售出','上次叫貨','建議叫貨量']
@@ -22,7 +22,7 @@ export function suggested(avg:number|undefined,sold:number|undefined,time?:strin
   const early=time&&/^([01]\d|2[0-3]):[0-5]\d$/.test(time)&&time<'22:00'
   return Math.round((avg+(sold??avg))/2*(early?1.1:1))
 }
-export default function QuickOrder({scope,items,cart,change,orders,date,role,carry,reference,dock,actions,weekday,onDay,onMode,tick}:Props){
+export default function QuickOrder({scope,items,cart,change,orders,date,role,carry,reference,batchHost,dock,actions,weekday,onDay,onMode,tick}:Props){
  const {rows,last}=useMemo(()=>{
    const last=loadOrderHistory().filter(o=>o.status!=='已取消'&&effectiveOrderDateYmd(o)<=date&&orderMatchesProcurementSoldReferenceScope(o)).sort((a,b)=>Date.parse(b.createdAt)-Date.parse(a.createdAt))[0]
    return {...quickHistory(date,orders,userRoleToSupplyRetailView(role)),last}
@@ -92,6 +92,15 @@ export default function QuickOrder({scope,items,cart,change,orders,date,role,car
  }
  function close(){select('');convert(false)}
  useLayoutEffect(()=>{
+   if(!id)return
+   const page=root.current?.closest('[data-tools]')
+   function dismiss({target}:MouseEvent){
+     if(target instanceof Element && page?.contains(target) && !target.closest('.qoPad,dialog,button,select,summary,a,label,[role=button]'))close()
+   }
+   document.addEventListener('click',dismiss,true)
+   return ()=>document.removeEventListener('click',dismiss,true)
+ },[id])
+ useLayoutEffect(()=>{
    if(!item){if(id)close();return}
    const el=row.current,host=el?.closest('.uio-touch-host')
    if(!host||!el||!pad.current)return
@@ -126,11 +135,12 @@ export default function QuickOrder({scope,items,cart,change,orders,date,role,car
    <select value={weekday} aria-label="參考星期（連動叫貨日期）" onChange={e=>{keepPosition();onDay(+e.target.value)}}>
     {days.map((d,i)=><option key={d} value={i}>{d}</option>)}
    </select>
-   <button className="qoData" aria-expanded={expand} aria-pressed={expand} aria-label={expand?'收合全部數據':'展開全部數據'} onClick={()=>{keepPosition();show(!expand)}}>{expand?'收合':'全部數據'}</button>
+   <button className="qoData" aria-expanded={expand} aria-pressed={expand} aria-label={expand?'收合詳細數據':'展開詳細數據'} onClick={()=>{keepPosition();show(!expand)}}>{expand?'收合':'詳細數據'}</button>
  </div>
  return <div className="qo" ref={root}>
  {dock&&!item&&createPortal(controls,dock)}
- {actions&&createPortal(<><button className="qoBatch" type="button" disabled={!list.length} onClick={()=>preview('')}>整批帶入</button><button className="qoOptions" type="button" aria-label="更多叫貨操作" onClick={()=>menu.current?.showModal()}>•••</button></>,actions)}
+ {batchHost&&createPortal(<button className="qoBatch" type="button" disabled={!list.length} onClick={()=>preview('')}>整批帶入</button>,batchHost)}
+ {actions&&createPortal(<button className="qoOptions" type="button" aria-label="更多叫貨操作" onClick={()=>menu.current?.showModal()}>•••</button>,actions)}
  <dialog ref={menu} className="qoMenu" aria-label="叫貨操作">
  <b>叫貨操作</b>
  <button disabled={!same} onClick={()=>{if(undo&&same){close();change(undo.before);remember(null);menu.current?.close()}}}>復原</button>
@@ -164,10 +174,11 @@ export default function QuickOrder({scope,items,cart,change,orders,date,role,car
  <small>{jin?f(q)+' 兩'+jinHint(q,unit(item))+' · ':''}{prices(item,q)}</small></div>
  {pieceUnitIsLiang(unit(item))&&<button onClick={()=>{set(String(q/(jin?1:16)));convert(!jin);replace(true)}}>{jin?'轉兩':'轉斤'}</button>}
  <button onClick={()=>{hand(!left);localStorage.setItem('dk.quickHand',left?'right':'left')}}>{left?'左手':'右手'} ⇄</button>
- <button onClick={close}>完成</button></div>
+ </div>
  <div className="qoBar">{[-10,-5,-1,1,5,10].map(n=><button key={n} disabled={q+n*factor>max} onClick={()=>{put(String(Math.max(0,q+n*factor)/factor));replace(true)}}>{n>0?'+':''}{n}</button>)}</div>
  <div className="qoKeys">{(left?['退格','1','2','3','清零','4','5','6','7','8','9','.','0','上項']:['1','2','3','退格','4','5','6','清零','7','8','9','.','0','上項']).map(k=><button key={k} disabled={k==='上項'&&!index} onClick={()=>pick(k)}>{k}</button>)}
  <button className="qoGold" style={{gridColumn:left?1:4,gridRow:'3/5'}} onClick={()=>pick('下一項')}>{index===list.length-1?'完成':'下一項'}</button></div>
+ <button type="button" className="qoClose" onClick={close}>收起鍵盤 ﹀</button>
  </div></>}
  <dialog ref={sheet} aria-label="帶入預覽"><b>{target?list.find(i=>i.id===target)?.name:'目前清單 '+list.length+' 項'} · {mode<0?'帶入方式':modes[mode]}</b>
  <p>{target?'': '只套用目前分類與搜尋結果。'}沒有資料或數量為 0 的品項會保留原值，請核對前次剩貨。</p>
