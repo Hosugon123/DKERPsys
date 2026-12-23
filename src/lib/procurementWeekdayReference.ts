@@ -339,3 +339,36 @@ export function ymdOnOrAfterWeekday(baseYmd: string, weekdayIdx: number): string
 export function defaultProcurementOrderDateYmd(now = new Date()): string {
   return now.toLocaleDateString('sv-SE', { timeZone: 'Asia/Taipei' });
 }
+
+// One pass per date, independent of cart edits. Uncounted rows are never treated as sold out.
+export function quickHistory(date:string,orders:OrderHistoryEntry[],view:SupplyRetailView){
+  const scoped=ordersForProcurementSoldReference(orders), scope=getDataScopeContext().scopeId
+  const week=addDaysYmd(date,-7), dates=new Set(listSameWeekdayYmdsBefore(date,scoped,weekdayIdxMon0FromYmd(date)))
+  dates.add(week)
+  const catalog=getAllSupplyItems(view,franchiseeOwnerForRetail()).filter(i=>!isConsumableItem(i))
+  const rows=new Map<string,{out?:number,sold?:number,remain?:number,time?:string,estimated?:boolean,total:number,count:number,peak:number}>()
+  for(const day of dates){
+    const order=pickLatestStallOrderForYmd(day,scoped,scope)
+    const snap=getSalesRecord(day,scope)??(order&&resolveStallSnapshotFromOrder(order))
+    if(!snap)continue
+    const lines=mergeSalesRecordWithCatalog(snap).lines
+    for(const item of catalog){
+      const line=lines[item.id]
+      if(!line)continue
+      const c=computeLine(line.out,line.remain,item,{unitBasis:'retail'})
+      if(!(c.out>0))continue
+      const row=rows.get(item.id)??{total:0,count:0,peak:0}
+      if(day===week)row.out=c.out
+      if(c.leftRateValid){
+        row.total+=c.sold;row.count++;row.peak=Math.max(row.peak,c.sold)
+        row.estimated ||= line.remainSource==='estimated'
+        if(day===week){
+          row.sold=c.sold;row.remain=c.remain
+          if(c.remain===0&&line.remainSource!=='estimated')row.time=(line as {soldAt?:string}).soldAt
+        }
+      }
+      rows.set(item.id,row)
+    }
+  }
+  return {week,rows}
+}

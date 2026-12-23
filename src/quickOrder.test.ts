@@ -1,0 +1,67 @@
+import {setSupplyItemOverride} from './lib/userCatalogState'
+import {BASE_SUPPLY_ITEMS} from './lib/supplyCatalog'
+import {it,expect,vi} from 'vitest'
+import {act,createElement} from 'react'
+import {createRoot} from 'react-dom/client'
+import {init} from './quantity.fixture'
+import Procurement from './views/Procurement'
+import {quickKey,suggested} from './QuickOrder'
+Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true,ResizeObserver:class{observe(){}disconnect(){}}})
+window.matchMedia=(()=>({matches:true,addEventListener(){},removeEventListener(){}})) as any
+HTMLDialogElement.prototype.showModal=function(){this.open=true}
+HTMLDialogElement.prototype.close=function(){this.open=false}
+it('preserves numeric entry, limits and early sales logic',()=>{
+ expect(quickKey('12','.',false,1)).toBe('12.')
+ expect(quickKey('1.222','1',false,1)).toBeNull()
+ expect(quickKey('625','0',false,16)).toBeNull()
+ expect(suggested(100,100,'20:30')).toBe(110)
+ expect(suggested(100,100,'22:00')).toBe(100)
+ expect(suggested(undefined,undefined)).toBeUndefined()
+})
+for(const role of ['admin','franchisee','employee'] as const)it(role+' quick edits, review, undo and original cart',async()=>{
+ vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-12-23T06:00:00Z'))
+ localStorage.clear();history.replaceState({},'','/?role='+(role==='franchisee'?'shop':role));init()
+ setSupplyItemOverride(BASE_SUPPLY_ITEMS[2].id,{pieceUnit:"兩"})
+ const host=document.createElement('div');document.body.append(host)
+ const root=createRoot(host)
+ const q=(s:string)=>host.querySelector(s) as HTMLButtonElement
+ const click=async(s:string)=>act(async()=>q(s).click())
+ const tap=async(s:string,label:string)=>act(async()=>Array.from(host.querySelectorAll<HTMLButtonElement>(s+' button')).find(b=>b.textContent===label)!.click())
+ try{
+ await act(async()=>root.render(createElement(Procurement,{userRole:role})))
+ expect(q('.qo article button').disabled).toBe(false)
+ await click('.qo article button')
+ expect(q('.qoQty').textContent).toBe(role==='franchisee'?'11':'15')
+ await tap('.qoPad','+10')
+ await tap('.qoPad','下一項')
+ for(const n of ['2','1','0'])await tap('.qoKeys',n)
+ await tap('.qoPad','完成')
+ expect(q('.qo article:nth-of-type(2) .qoQty').textContent).toBe('210')
+ await tap('.qo','整批帶入')
+ await click('.qo dialog button')
+ expect(q('.qo article:nth-of-type(2) .qoQty').textContent).toBe('210')
+ await click('dialog .qoGold')
+ expect(q('.qo article:nth-of-type(2) .qoQty').textContent).not.toBe('210')
+ await tap('.qo','復原')
+ expect(q('.qo article:nth-of-type(2) .qoQty').textContent).toBe('210')
+ await click('.qo article:nth-of-type(3) .qoQty')
+ await tap('.qoPad','轉斤')
+ await tap('.qoKeys','7')
+ expect(q('.qo article:nth-of-type(3) .qoQty').textContent).toBe('112')
+ await tap('.qoPad','完成')
+ const search=q('[aria-label=快速找品項]')
+ const find=async(value:string)=>act(async()=>{
+   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(search,value)
+   search.dispatchEvent(new Event('input',{bubbles:true}))
+ })
+ await find('黑輪')
+ expect(host.querySelectorAll('.qo article')).toHaveLength(1)
+ await tap('.qo','整批帶入')
+ await click('.qo dialog button')
+ await click('dialog .qoGold')
+ await find('')
+ expect(q('.qo article:nth-of-type(3) .qoQty').textContent).toBe('112')
+ await tap('.qo','原雙欄模式')
+ expect(host.querySelectorAll<HTMLInputElement>('input[name^=qty-]')[1].value).toBe('210')
+ }finally{await act(async()=>root.unmount());host.remove();vi.useRealTimers()}
+},20000)

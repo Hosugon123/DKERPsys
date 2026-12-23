@@ -1,0 +1,27 @@
+.dk .qo{color:var(--fg);font-size:15px;font-variant-numeric:tabular-nums}
+.dk .qo button{background:var(--in);color:var(--fg);min-height:43px;border-radius:11px;font-size:15px;font-weight:700;padding:4px 8px;touch-action:manipulation;overflow-wrap:anywhere}
+.dk .qo button:active{filter:brightness(.88)}
+.dk .qo button:disabled{opacity:.46}
+.dk .qo small{color:var(--dim);font-size:13px;line-height:1.5}
+.dk .qoBar,.dk .qoLine{display:flex;align-items:center;gap:5px;margin:6px 0}
+.dk .qoBar button,.dk .qoLine>:first-child{flex:1;min-width:0;padding-inline:2px}
+.dk .qo button[aria-pressed=true],.dk .qo .qoLine button{background:var(--warm);color:var(--a)}
+.dk .qo button.qoGold{background:linear-gradient(115deg,#ffda82,#ffb340);color:#321f07}
+.dk .qo article,.dk .qo dialog{background:var(--card);color:var(--fg);border:1px solid var(--edge);border-radius:16px;padding:6px 12px;margin:7px 0;box-shadow:var(--shadow)}
+.dk .qo article[aria-current=true]{border-color:var(--a);box-shadow:inset 3px 0 var(--a)}
+.dk .qo b,.dk .qo button.qoQty{font-size:18px;overflow-wrap:anywhere}
+.dk .qo button.qoQty{min-width:66px;max-width:30%;background:var(--in);border:1px solid var(--edge)}
+.dk .qoTrack{height:4px;border-radius:4px;background:var(--edge);overflow:hidden}
+.dk .qoTrack div{height:100%;background:var(--mint)}
+.dk .qo summary{font-size:14px;padding:9px 0;color:var(--dim);cursor:pointer}
+.dk .qoStats{display:grid;grid-template-columns:1fr 1fr;gap:6px;background:var(--in);padding:10px;border-radius:10px;font-size:13px}
+.dk .qo dialog{position:fixed;inset:0;margin:auto;width:min(92vw,420px);max-height:85dvh;overflow:auto;padding:16px}
+.dk .qo dialog::backdrop{background:#0c172890}
+.dk .qo dialog button{display:block;width:100%;margin:7px 0}
+.dk .qo dialog p{padding:8px 0;border-bottom:1px solid var(--edge)}
+.dk .qoReview{max-height:40dvh;overflow:auto}
+.dk .qoPad{position:fixed;bottom:0;left:0;right:0;background:var(--card);padding:3px 10px max(8px,env(safe-area-inset-bottom));border-top:2px solid var(--edge);border-radius:18px 18px 0 0;box-shadow:0 -5px 18px #1020401a;z-index:48;max-height:78dvh;overflow:auto}
+.dk .qoKeys{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+.dk .qoKeys button{font-size:19px;min-height:clamp(42px,6dvh,56px)}
+.dk .qoPad .qoBar button:nth-child(n+4){background:var(--warm);color:var(--a)}
+.dk [data-view=procurement]:has(.qoPad) .procurement-checkout-dock{display:none}

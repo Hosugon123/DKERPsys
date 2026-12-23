@@ -1,3 +1,4 @@
+import QuickOrder from '../QuickOrder';
 import { viewportBottom } from '../lib/standaloneFrame';
 import {
   ShoppingBasket,
@@ -186,6 +187,8 @@ function newSubmissionId(): string {
 export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
   const [viewOwner] = useState(getWorkDraftOwnerKey);
   const isNarrow = useIsNarrowScreen();
+  const [quick,setQuick]=useState(()=>localStorage.getItem('dk.orderLayout')!=='grid');
+  const rapid=isNarrow&&quick;
   const restoredProcurement = useRestoreWorkDraft<ProcurementWorkDraft>(WORK_DRAFT_IDS.procurement);
   /** 僅超級管理員可編輯品項、批價、零售；加盟主可編輯本店零售參考價。 */
   const isSuperAdmin = userRole === 'admin';
@@ -1367,12 +1370,19 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
         </div>
       </div>
 
+      {isNarrow&&<div className="qo qoBar">{['快速叫貨','原雙欄模式'].map((title,k)=>
+        <button type="button" key={title} aria-pressed={quick===(k===0)} onClick={()=>{setQuick(!k);localStorage.setItem('dk.orderLayout',k?'grid':'quick')}}>{title}</button>)}</div>}
       <div className="studio quick"><input type="search" aria-label="快速找品項" placeholder="搜尋這個分類" value={query} onChange={e=>setQuery(e.target.value)}/><button type="button" onClick={()=>setTray(true)}>已選 {previewLines.length} 項 ↑</button></div>
       {query&&!visibleItems.some(i=>i.name.includes(query.trim()))&&<p className="studio">這個分類沒有符合的品項。<button onClick={()=>{setQuery('');setActiveCategory('all')}}>顯示全部</button></p>}
       {visibleItems.length === 0 && (
         <p className="text-center text-zinc-500 py-10 text-sm">此分類沒有品項。</p>
       )}
 
+      {rapid?<div key={submissionId+newOrderDateYmd+stallBasisOrderIds.join(',')+cartDeductedBasisOrderId}>
+        <QuickOrder scope={activeCategory+":"+query} items={visibleItems.filter(i=>i.name.includes(query.trim()))} cart={effectiveCart}
+        change={next=>{if(!checkoutInFlightRef.current){setCart(next);setQtyInputDraft({})}}}
+        role={userRole} date={newOrderDateYmd} carry={carryoverRemainByItem} orders={basisOrdersList}
+        reference={weekdaySoldRef} label={referenceSoldRowLabel} tick={stallTick}/></div>:
       <ul className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-2 sm:gap-2.5">
         {visibleItems.map((item) => {
           const catalogItem = getSupplyItem(item.id, supplyRetailView) ?? item;
@@ -1585,7 +1595,7 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
             </li>
           );
         })}
-      </ul>
+      </ul>}
 
       <div
         ref={checkoutDockRef}
@@ -1680,6 +1690,7 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
               <button data-action="clear"
                 type="button"
                 onClick={() => {
+                  if(rapid && !window.confirm('確定清空所有分類的叫貨數量？'))return;
                   setCart({});
                   setQtyInputDraft({});
                   setSubmitModalOpen(false);
