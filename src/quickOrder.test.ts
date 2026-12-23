@@ -13,13 +13,20 @@ Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true,ResizeObserver:class{obs
 window.matchMedia=(()=>({matches:true,addEventListener(){},removeEventListener(){}})) as any
 HTMLDialogElement.prototype.showModal=function(){this.open=true}
 HTMLDialogElement.prototype.close=function(){this.open=false}
-it('preserves numeric entry, limits and early sales logic',()=>{
+it('preserves numeric entry and limits',()=>{
  expect(quickKey('12','.',false,1)).toBe('12.')
  expect(quickKey('1.222','1',false,1)).toBeNull()
  expect(quickKey('625','0',false,16)).toBeNull()
- expect(suggested(100,100,'20:30')).toBe(110)
- expect(suggested(100,100,'22:00')).toBe(100)
- expect(suggested(undefined,undefined)).toBeUndefined()
+})
+it('adds 20% to the unrounded weekday average and rounds up only once',()=>{
+ expect(suggested({total:300,count:3})).toBe(120)
+ expect(suggested({total:42,count:2})).toBe(26)
+ expect(suggested({total:180,count:3})).toBe(72)
+ expect(suggested({total:50,count:3})).toBe(20)
+ expect(suggested({total:120000,count:200})).toBe(720)
+ expect(suggested({total:0,count:1})).toBe(0)
+ expect(suggested({total:0,count:0})).toBeUndefined()
+ expect(suggested()).toBeUndefined()
 })
 for(const role of ['admin','franchisee','employee'] as const)it(role+' quick edits, review, undo and original cart',async()=>{
  vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-12-23T06:00:00Z'))

@@ -17,10 +17,8 @@ export function quickKey(raw:string,key:string,fresh:boolean,factor:number){
   const v=key==='退格'?raw.slice(0,-1)||'0':key==='清零'?'0':((fresh?'':raw)+key).replace(/^\./,'0.').replace(/^0+(?=\d)/,'')
   return new RegExp('^[0-9]+([.][0-9]{0,'+(factor===16?7:3)+'})?$').test(v)&&Number(v)*factor<=max?v:null
 }
-export function suggested(avg:number|undefined,sold:number|undefined,time?:string){
-  if(avg==null)return undefined
-  const early=time&&/^([01]\d|2[0-3]):[0-5]\d$/.test(time)&&time<'22:00'
-  return Math.round((avg+(sold??avg))/2*(early?1.1:1))
+export function suggested(row?:{total:number,count:number}){
+  return row?.count ? Math.ceil(Math.round(row.total*1000)*12/(10000*row.count)) : undefined
 }
 export default function QuickOrder({scope,items,cart,change,orders,date,role,carry,reference,dock,actions,weekday,onDay,onMode,tick}:Props){
  const {rows,last}=useMemo(()=>{
@@ -67,7 +65,7 @@ export default function QuickOrder({scope,items,cart,change,orders,date,role,car
  function info(i:SupplyItem){
    const r=rows.get(i.id),avg=r?.count?round(r.total/r.count):undefined
    const old=previous.get(i.id+'|'+i.pieceUnit),prev=old==null?undefined:round(old)
-   const values=[r?.out,avg,prev,suggested(avg,r?.sold,r?.time)]
+   const values=[r?.out,avg,prev,suggested(r)]
    return {r,values}
  }
  function put(value:string){
@@ -182,7 +180,7 @@ export default function QuickOrder({scope,items,cart,change,orders,date,role,car
  </div></>}
  <dialog ref={sheet} aria-label="帶入預覽"><b>{target?list.find(i=>i.id===target)?.name:'目前清單 '+list.length+' 項'} · {mode<0?'帶入方式':modes[mode]}</b>
  <p>{target?'': '只套用目前分類與搜尋結果。'}沒有資料或數量為 0 的品項會保留原值，請核對前次剩貨。</p>
- {mode<0?<>{modes.map((m,k)=><button key={m} onClick={()=>method(k)}>{m} {k===2&&last?effectiveOrderDateYmd(last):''} ›</button>)}<small>平均採同星期有帶出且已盤點的日子。建議取均售與上週售出的平均，記錄早於 22 時售完時加 10%，四捨五入。可能含估算。</small></>:<>
+ {mode<0?<>{modes.map((m,k)=><button key={m} onClick={()=>method(k)}>{m} {k===2&&last?effectiveOrderDateYmd(last):''} ›</button>)}<small>平均採同星期有帶出且已盤點的日子。建議叫貨量為平均售出加 20%，無條件進位到整數（重量進到整兩）。可能含估算。</small></>:<>
  <div className="qoReview">{changes.map(({i,n})=><p key={i.id}>{i.name}　{f(cart[i.id]||0)}{jinHint(cart[i.id]||0,unit(i))} → {f(n)} {unit(i)}{jinHint(n,unit(i))} {rows.get(i.id)?.estimated?'（含估）':''}</p>)}</div>
  <button disabled={!changes.length} className="qoGold" onClick={()=>{
  const next={...cart};for(const {i,n} of changes)next[i.id]=n
