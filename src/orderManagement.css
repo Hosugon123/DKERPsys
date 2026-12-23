@@ -169,3 +169,20 @@ html.dk .orderWorkspace>details summary h3{font-size:16px}
 .dk .orderWorkspace details.verify>summary{background:var(--warm);color:var(--a);border:1px solid currentColor;border-inline-start-width:5px;border-radius:12px;padding:6px 12px;min-height:54px}
 .dk .orderWorkspace details.verify[data-complete=true]>summary{color:var(--mint);background:var(--in)}
 .dk .orderWorkspace details.verify>summary span{color:inherit}
+
+/* Keep changing totals out of the column sizing calculation while typing. */
+@media(max-width:767px){
+ .dk table.orderQtyEdit,.dk .orderQtyEdit :is(tbody,tfoot){display:block;width:100%;min-width:0}
+ .dk .orderQtyEdit thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ .dk .orderQtyEdit tr{display:grid;grid-template-columns:minmax(0,1fr) min(65%,190px);align-items:center;padding:8px 4px;border-bottom:1px solid var(--edge)}
+ .dk .orderQtyEdit td{position:static;min-width:0;padding:3px 4px;overflow-wrap:anywhere;white-space:normal}
+ .dk .orderQtyEdit td:first-child div+div{font-size:13px}
+ .dk .orderQtyEdit td:first-child span{white-space:normal}
+ .dk .orderQtyEdit td:nth-child(2)>div{min-width:0}
+ .dk .orderQtyEdit input{flex:1;min-width:0;width:64px;height:44px;font-size:18px;padding:0}
+ .dk .orderQtyEdit button{width:40px;min-width:40px;height:44px;padding:0;display:grid;place-items:center}
+ .dk .orderQtyEdit tbody td:last-child{grid-column:1/-1;font-size:14px;line-height:20px}
+ .dk .orderQtyEdit tbody td:last-child:before{content:"小計 ";color:var(--dim)}
+ .dk .orderQtyEdit tfoot td{font-size:16px}
+ .dk .pickPanel .stepPick+p{min-height:calc(3lh + 20px)}
+}

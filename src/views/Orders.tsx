@@ -3378,7 +3378,7 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
                         className={cn(
                           'w-full border-separate border-spacing-0 text-left',
                           isPickingThis
-                            ? 'table-auto min-w-[22rem] sm:min-w-[24rem]'
+                            ? 'orderQtyEdit table-auto min-w-[22rem] sm:min-w-[24rem]'
                             : isPriceAdjustThis
                               ? 'table-auto min-w-[24rem] sm:min-w-[30rem]'
                               : cn(

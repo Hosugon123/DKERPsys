@@ -159,3 +159,22 @@ it('rejects stale quantity previews and locked or canceled orders',()=>{
   expect(()=>prepareAdjustment({...choice,order:o},2)).toThrow()
  }
 })
+
+it('keeps the active quantity input through changes in total digits and decimal entry',async()=>{
+ const {use,admin}=fixture();use(admin)
+ const {box,click,close}=await mount('admin')
+ await click('.orderTile')
+ const edit=Array.from(box.querySelectorAll('button')).find(b=>b.textContent?.trim()==='調整貨量')!
+ await act(async()=>edit.click())
+ const input=box.querySelector<HTMLInputElement>('.orderQtyEdit tbody input')!
+ input.focus()
+ for(const value of ['','1','12','123','123.','123.25','0']){
+   await act(async()=>{
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(input,value)
+    input.dispatchEvent(new Event('input',{bubbles:true}))
+   })
+   expect(document.activeElement).toBe(input)
+   expect(input.value).toBe(value)
+ }
+ await close()
+})
