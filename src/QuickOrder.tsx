@@ -102,14 +102,24 @@ export default function QuickOrder({scope,items,cart,change,orders,date,role,car
    if(!item){if(id)close();return}
    const el=row.current,host=el?.closest('.uio-touch-host')
    if(!host||!el||!pad.current)return
-   function align(){
-     if(!host||!el||!pad.current)return
-     const b=el.getBoundingClientRect(),top=host.getBoundingClientRect().top+6,bottom=pad.current.getBoundingClientRect().top-8
-     if(b.top<top||b.bottom>bottom)host.scrollTop+=b.top-top
+   const keyboard=pad.current,container=root.current!
+   const viewport=window.visualViewport
+   const align=()=>{
+     const top=Math.max(host.getBoundingClientRect().top,viewport?.offsetTop??0)+4
+     const inset=viewport?Math.max(0,window.innerHeight-viewport.offsetTop-viewport.height):0
+     keyboard.style.bottom=inset+'px'
+     for(const size of ['normal','compact','small','mini']){
+       container.dataset.fit=size
+       if(el.getBoundingClientRect().height+top+5<=keyboard.getBoundingClientRect().top)break
+     }
+     const box=el.getBoundingClientRect(),edge=keyboard.getBoundingClientRect().top-4
+     if(box.top<top-1||box.bottom>edge+1)host.scrollTop+=box.top-top
    }
    align()
-   const obs=new ResizeObserver(align);obs.observe(pad.current)
-   return ()=>obs.disconnect()
+   const obs=new ResizeObserver(align)
+   for(const node of [host,el,keyboard])obs.observe(node)
+   viewport?.addEventListener('resize',align)
+   return ()=>{obs.disconnect();viewport?.removeEventListener('resize',align);delete container.dataset.fit}
  },[id,!!item,expand,reference.mode,weekday])
  function pick(key:string){
    if(key==='下一項'){if(list[index+1])open(list[index+1]);else close();return}
@@ -165,11 +175,11 @@ export default function QuickOrder({scope,items,cart,change,orders,date,role,car
  <div className="qoStats"><span>上週剩餘率 {weekOut&&r?.remain!=null?(100*r.remain/weekOut).toFixed(1)+'%':'—'}</span><span>最高售出 {r?.count?refQty(r.peak):'—'}</span>
  <span>上週售完 {r?.time||'—'}</span><span>上次叫貨 {amount(prev)}</span><span>前次剩貨 {amount(rem)}</span><span>預計帶出 {amount(n+rem)}</span>
  <span>上週帶出 {refQty(weekOut)}</span><span>有效樣本 {r?.count||0} 天</span></div>
- <small>{prices(i,n)} · 單位預售 {money(estimatedRetailPerPackage(i))}</small> <button onClick={()=>preview(k)}>單項帶入</button></details>
+ <div className="qoFoot"><small>{prices(i,n)} · 單位預售 {money(estimatedRetailPerPackage(i))}</small> <button onClick={()=>preview(k)}>單項帶入</button></div></details>
  </article>})}
- {item&&<><div style={{height:'min(420px,80dvh)'}}/><div className="qoPad" ref={pad}>
+ {item&&<><div style={{height:'80dvh'}}/><div className="qoPad" ref={pad}>
  {controls}
- <div className="qoLine qoEditing"><div><b>{item.name}　{raw} {jin?'斤':unit(item)}{!jin&&jinHint(q,unit(item))}</b>
+ <div className="qoLine qoEditing"><div><b><span>{item.name}　</span>{raw} {jin?'斤':unit(item)}{!jin&&jinHint(q,unit(item))}</b>
  <small>{jin?f(q)+' 兩'+jinHint(q,unit(item))+' · ':''}{prices(item,q)}</small></div>
  {pieceUnitIsLiang(unit(item))&&<button onClick={()=>{set(String(q/(jin?1:16)));convert(!jin);replace(true)}}>{jin?'轉兩':'轉斤'}</button>}
  <button onClick={()=>{hand(!left);localStorage.setItem('dk.quickHand',left?'right':'left')}}>{left?'左手':'右手'} ⇄</button>

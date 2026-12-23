@@ -58,3 +58,37 @@
 .dk .procurement-checkout-dock>div:has(.qoCheckout){padding:3px 6px;gap:3px}
 .dk .qoPad .qoClose{width:100%;min-height:44px;margin-top:5px;background:var(--warm);color:var(--a);font-size:16px;font-weight:800}
 .dk .qoPad :is(.qoBar,.qoEditing){margin:4px 0}
+
+/* Fit only the active card and keypad. Leave the surrounding list unchanged. */
+.dk .qo[data-fit=compact]{
+ --key:40px;--aux:34px;--space:3px;--info:13px;
+}
+.dk .qo[data-fit=small]{--key:35px;--aux:30px;--space:2px;--info:12px}
+.dk .qo[data-fit=mini]{--key:31px;--aux:27px;--space:1px;--info:12px}
+.dk .qo[data-fit]:not([data-fit=normal]) article[aria-current=true]{
+ padding:3px 8px;line-height:1.2;
+}
+.dk .qo[data-fit] article[aria-current=true] :is(.qoLine,.qoSteps),
+.dk .qo[data-fit] .qoPad :is(.qoEditing,.qoBar){margin-block:var(--space,4px)}
+.dk .qo[data-fit] article[aria-current=true] summary{padding-block:var(--space,9px)}
+.dk .qo[data-fit] article[aria-current=true] .qoStats{gap:var(--space,6px) 5px;padding:var(--space,10px) 6px;font-size:var(--info,13px)}
+.dk .qo[data-fit] article[aria-current=true] small{font-size:var(--info,13px);line-height:1.25}
+.dk .qo[data-fit] article[aria-current=true] .qoFoot{display:flex;align-items:center;gap:4px;justify-content:space-between}
+.dk .qoFoot button{flex:none}
+.dk .qo[data-fit] article[aria-current=true] :is(.qoLine,.qoFoot) button,
+.dk .qo[data-fit] .qoPad :is(.qoControls button,select,.qoBar button,.qoEditing button){
+ min-height:var(--aux,36px);padding-block:1px;font-size:14px;line-height:1.15
+}
+.dk .qo[data-fit] .qoPad .qoKeys{gap:var(--space,5px)}
+.dk .qo[data-fit] .qoPad .qoKeys button,
+.dk .qo[data-fit] .qoPad .qoClose,
+.dk .qo[data-fit] article[aria-current=true] .qoSteps button{
+ min-height:var(--key,44px);padding-block:1px;line-height:1.15
+}
+.dk .qo[data-fit] .qoPad .qoClose{margin-top:var(--space,5px)}
+.dk .qo[data-fit] .qoEditing b{font-size:16px;line-height:1.15}
+.dk .qo:is([data-fit=small],[data-fit=mini]):has(article[aria-current=true] details[open]) .qoEditing small{display:none}
+.dk .qo[data-fit=mini] .qoPad{padding-inline:4px}
+.dk .qo[data-fit=mini] .qoEditing b{font-size:14px}
+.dk .qo[data-fit=mini] .qoEditing b span{display:none}
+.dk .qo[data-fit=mini] .qoEditing button{padding-inline:3px}
