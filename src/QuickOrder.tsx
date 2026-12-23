@@ -1,5 +1,6 @@
+import {createPortal} from 'react-dom'
 import {useState,useRef,useMemo,useLayoutEffect} from 'react'
-import {quickHistory,type ProcurementWeekdaySoldRef} from './lib/procurementWeekdayReference'
+import {PROCUREMENT_REFERENCE_MODE_OPTIONS as options,PROCUREMENT_WEEKDAY_LABELS as days,quickHistory,type ProcurementWeekdaySoldRef} from './lib/procurementWeekdayReference'
 import {effectiveOrderDateYmd,loadOrderHistory,orderMatchesProcurementSoldReferenceScope,type OrderHistoryEntry} from './lib/orderHistoryStorage'
 import {estimatedRetailPerPackage,procurementCheckoutUnitPrice,supplyItemPriceUnitLabel as unit,userRoleToSupplyRetailView,type SupplyItem} from './lib/supplyCatalog'
 import {jinHint,pieceUnitIsLiang} from './lib/liangJinQty'
@@ -8,7 +9,7 @@ import type {UserRole} from './views/Orders'
 import './quickOrder.css'
 
 type Cart=Record<string,number>
-type Props={scope:string,items:SupplyItem[],cart:Cart,change:(c:Cart)=>void,orders:OrderHistoryEntry[],date:string,role:UserRole,carry:Cart,reference:ProcurementWeekdaySoldRef,label:string,tick:number}
+type Props={scope:string,items:SupplyItem[],cart:Cart,change:(c:Cart)=>void,orders:OrderHistoryEntry[],date:string,role:UserRole,carry:Cart,reference:ProcurementWeekdaySoldRef,dock:HTMLDivElement|null,actions:HTMLDivElement|null,weekday:number,onDay:(day:number)=>void,onMode:(mode:ProcurementWeekdaySoldRef["mode"])=>void,tick:number}
 const f=(n?:number)=>n==null?'—':n.toLocaleString('zh-TW',{maximumFractionDigits:3})
 const money=(x:number)=>'$'+x.toLocaleString('zh-TW',{maximumFractionDigits:2})
 const modes=['上週同日帶出','同星期平均售出','上次叫貨','建議叫貨量']
@@ -21,11 +22,25 @@ export function suggested(avg:number|undefined,sold:number|undefined,time?:strin
   const early=time&&/^([01]\d|2[0-3]):[0-5]\d$/.test(time)&&time<'22:00'
   return Math.round((avg+(sold??avg))/2*(early?1.1:1))
 }
-export default function QuickOrder({scope,items,cart,change,orders,date,role,carry,reference,label,tick}:Props){
- const {week,rows,last}=useMemo(()=>{
+export default function QuickOrder({scope,items,cart,change,orders,date,role,carry,reference,dock,actions,weekday,onDay,onMode,tick}:Props){
+ const {rows,last}=useMemo(()=>{
    const last=loadOrderHistory().filter(o=>o.status!=='已取消'&&effectiveOrderDateYmd(o)<=date&&orderMatchesProcurementSoldReferenceScope(o)).sort((a,b)=>Date.parse(b.createdAt)-Date.parse(a.createdAt))[0]
    return {...quickHistory(date,orders,userRoleToSupplyRetailView(role)),last}
  },[orders,date,role,tick])
+ const menu=useRef<HTMLDialogElement>(null),root=useRef<HTMLDivElement>(null)
+ const mark=useRef<{el:Element,top:number}|null>(null)
+ function keepPosition(){
+   const host=root.current?.closest('.uio-touch-host')
+   if(!host)return
+   const top=host.getBoundingClientRect().top
+   const el=row.current??Array.from<HTMLElement>(root.current!.querySelectorAll('article')).find(a=>a.getBoundingClientRect().bottom>top+24)
+   if(el)mark.current={el,top:el.getBoundingClientRect().top}
+ }
+ useLayoutEffect(()=>{
+   const m=mark.current;mark.current=null
+   const host=m?.el.closest('.uio-touch-host')
+   if(m&&host)host.scrollTop+=m.el.getBoundingClientRect().top-m.top
+ })
  const previousScope=useRef(scope)
  useLayoutEffect(()=>{
    if(previousScope.current!==scope){
@@ -90,7 +105,7 @@ export default function QuickOrder({scope,items,cart,change,orders,date,role,car
    align()
    const obs=new ResizeObserver(align);obs.observe(pad.current)
    return ()=>obs.disconnect()
- },[id,!!item])
+ },[id,!!item,expand,empty,reference.mode,weekday])
  function pick(key:string){
    if(key==='下一項'){if(list[index+1])open(list[index+1]);else close();return}
    if(key==='上項'){if(index>0)open(list[index-1]);return}
@@ -106,36 +121,55 @@ export default function QuickOrder({scope,items,cart,change,orders,date,role,car
  function prices(i:SupplyItem,n:number){
    return (role==='employee'?'':'批 '+money(procurementCheckoutUnitPrice(i,role)*n)+' · ')+'預售 '+money(estimatedRetailPerPackage(i)*n)
  }
- return <div className="qo">
- <div className="qoBar"><button aria-pressed={empty} onClick={()=>{close();hold('');filter(!empty)}}>未填</button><button onClick={()=>show(!expand)}>{expand?'收合':'全部數據'}</button>
- <button disabled={!same} onClick={()=>{if(undo&&same){close();change(undo.before);remember(null)}}}>復原</button>
- <button className="qoGold" onClick={()=>preview('')}>整批帶入</button></div>
- <small>上週 {week.slice(5).replace('-','/')} 帶出 · 點數量微調 · {list.length} 項</small>
+ const selected=reference.mode
+ const period=!reference.hasCompletedStallDay?'無參考資料':selected==='avg'?reference.sampleDayCount+' 天平均':reference.referenceYmd.slice(5).replace('-','/')+(selected==='lastWeek'?'':' 營收'+options.find(o=>o.value===selected)?.label)
+ const controls=<div className="qoControls" role="group" aria-label="叫貨參考與顯示">
+   {options.map(o=><button key={o.value} type="button" aria-pressed={selected===o.value} onClick={()=>{if(selected!==o.value){keepPosition();onMode(o.value)}}}>{o.label}</button>)}
+   <select value={weekday} aria-label="參考星期（連動叫貨日期）" onChange={e=>{keepPosition();onDay(+e.target.value)}}>
+    {days.map((d,i)=><option key={d} value={i}>{d}</option>)}
+   </select>
+   <button aria-pressed={empty} aria-label={empty?'顯示全部品項':'只看未填'} onClick={()=>{keepPosition();hold('');filter(!empty)}}>{empty?'全部':'未填'}</button>
+   <button aria-pressed={expand} aria-label={expand?'收合全部數據':'展開全部數據'} onClick={()=>{keepPosition();show(!expand)}}>{expand?'收合':'數據'}</button>
+ </div>
+ return <div className="qo" ref={root}>
+ {dock&&!item&&createPortal(controls,dock)}
+ {actions&&createPortal(<button className="qoOptions" onClick={()=>menu.current?.showModal()}>更多</button>,actions)}
+ <dialog ref={menu} className="qoMenu" aria-label="叫貨操作">
+ <b>叫貨操作</b>
+ <button onClick={()=>{menu.current?.close();preview('')}}>整批帶入</button>
+ <button disabled={!same} onClick={()=>{if(undo&&same){close();change(undo.before);remember(null);menu.current?.close()}}}>復原</button>
+ <button disabled={!Object.keys(cart).length} onClick={()=>{if(window.confirm('確定清空所有分類的叫貨數量？')){remember({before:cart,after:{}});change({});menu.current?.close()}}}>清空全部數量</button>
+ <button onClick={()=>menu.current?.close()}>返回</button></dialog>
+ <small>叫貨 {date.slice(5).replace('-','/')}（{days[weekday]}） · {empty?'只看未填':'目前清單'} {list.length} 項</small>
  {!list.length&&empty&&<p>沒有未填品項</p>}
  {list.map(i=>{
  const amount=(v?:number)=>f(v)+jinHint(v,unit(i))
- const k=i.id,{r,values}=info(i),[out,avg,prev,sug]=values,n=cart[k]||0,rem=carry[k]||0
+ const k=i.id,{r,values}=info(i),[weekOut,avg,prev,sug]=values,n=cart[k]||0,rem=carry[k]||0
+ const out=selected==='lastWeek'?weekOut:reference.outByProductId.get(k)
+ const sold=selected==='lastWeek'?r?.sold:out!=null?reference.soldByProductId.get(k)??0:undefined
+ const remain=out!=null&&sold!=null?round(out-sold):undefined
  return <article key={k} ref={k===id?row:null} aria-current={k===id}>
  <div className="qoLine"><div><b>{i.name}</b> <small>{unit(i)}</small></div>
- <button disabled={!out||out>max} aria-label={i.name+' 上週帶出 '+amount(out)} onClick={()=>open(i,out)}>上週 {amount(out)}</button></div>
+ <button disabled={!out||out>max} aria-label={i.name+' '+period+' 帶出 '+amount(out)} onClick={()=>open(i,out)}>帶出 {amount(out)}</button></div>
  <div className="qoSteps">
  <button type="button" aria-label={i.name+' 減一'+unit(i)} disabled={!n} onClick={()=>bump(k,-1)}>−</button>
  <button className="qoQty" aria-label={i.name+' 叫貨數量 '+amount(n)} onClick={()=>open(i)}>{f(n)}<small>{jinHint(n,unit(i))}</small></button>
  <button type="button" aria-label={i.name+' 加一'+unit(i)} disabled={n>=max} onClick={()=>bump(k,1)}>＋</button></div>
- <small>售 {amount(r?.sold)} · 剩 {amount(r?.remain)}{r?.estimated?'（含估）':''}</small>
- <div className="qoTrack"><div style={{width:(out&&r?.sold!=null?r.sold/out*100:0)+'%'}}/></div>
+ <small className="qoResult">{period} · 售 {amount(sold)} · 剩 {amount(remain)}{reference.estimatedProductIds.has(k)?'（含估）':''}</small>
+ <div className="qoTrack"><div style={{width:(out&&sold!=null?sold/out*100:0)+'%'}}/></div>
  <details open={expand||undefined} key={String(expand)}><summary>均售 {amount(avg)}　建議 {amount(sug)} {rem>0?' · 餘 '+amount(rem):''}</summary>
- <div className="qoStats"><span>上週剩餘率 {out&&r?.remain!=null?(100*r.remain/out).toFixed(1)+'%':'—'}</span><span>最高售出 {r?.count?amount(r.peak):'—'}</span>
+ <div className="qoStats"><span>上週剩餘率 {weekOut&&r?.remain!=null?(100*r.remain/weekOut).toFixed(1)+'%':'—'}</span><span>最高售出 {r?.count?amount(r.peak):'—'}</span>
  <span>上週售完 {r?.time||'—'}</span><span>上次叫貨 {amount(prev)}</span><span>前次剩貨 {amount(rem)}</span><span>預計帶出 {amount(n+rem)}</span>
- <span>{label} {reference.outByProductId.has(k)?amount(reference.soldByProductId.get(k)??0):'—'}</span><span>有效樣本 {r?.count||0} 天</span></div>
+ <span>上週帶出 {amount(weekOut)}</span><span>有效樣本 {r?.count||0} 天</span></div>
  <small>{prices(i,n)} · 單位預售 {money(estimatedRetailPerPackage(i))}</small> <button onClick={()=>preview(k)}>單項帶入</button></details>
  </article>})}
  {item&&<><div style={{height:'min(420px,80dvh)'}}/><div className="qoPad" ref={pad}>
- <div className="qoLine"><b>{item.name}　{raw} {jin?'斤':unit(item)}{!jin&&jinHint(q,unit(item))}</b>
+ {controls}
+ <div className="qoLine qoEditing"><div><b>{item.name}　{raw} {jin?'斤':unit(item)}{!jin&&jinHint(q,unit(item))}</b>
+ <small>{jin?f(q)+' 兩'+jinHint(q,unit(item))+' · ':''}{prices(item,q)}</small></div>
  {pieceUnitIsLiang(unit(item))&&<button onClick={()=>{set(String(q/(jin?1:16)));convert(!jin);replace(true)}}>{jin?'轉兩':'轉斤'}</button>}
+ <button onClick={()=>{hand(!left);localStorage.setItem('dk.quickHand',left?'right':'left')}}>{left?'左手':'右手'} ⇄</button>
  <button onClick={close}>完成</button></div>
- <div className="qoLine"><small>{jin?f(q)+' 兩'+jinHint(q,unit(item))+' · ':''}{prices(item,q)}</small>
- <button onClick={()=>{hand(!left);localStorage.setItem('dk.quickHand',left?'right':'left')}}>{left?'左手':'右手'} ⇄</button></div>
  <div className="qoBar">{[-10,-5,-1,1,5,10].map(n=><button key={n} disabled={q+n*factor>max} onClick={()=>{put(String(Math.max(0,q+n*factor)/factor));replace(true)}}>{n>0?'+':''}{n}</button>)}</div>
  <div className="qoKeys">{(left?['退格','1','2','3','清零','4','5','6','7','8','9','.','0','上項']:['1','2','3','退格','4','5','6','清零','7','8','9','.','0','上項']).map(k=><button key={k} disabled={k==='上項'&&!index} onClick={()=>pick(k)}>{k}</button>)}
  <button className="qoGold" style={{gridColumn:left?1:4,gridRow:'3/5'}} onClick={()=>pick('下一項')}>{index===list.length-1?'完成':'下一項'}</button></div>

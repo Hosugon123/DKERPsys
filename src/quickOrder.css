@@ -31,3 +31,13 @@
 .dk .qoSteps button:last-child{background:var(--warm);color:var(--a)}
 .dk .qoSteps small{display:block}
 .dk .qoLine button{max-width:60%}
+.dk .qoControls{display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) minmax(0,1.36fr) repeat(2,minmax(0,1fr));gap:2px;align-items:center}
+.dk .qoControls :is(button,select),.dk .qoOptions{padding:0!important;min-width:0!important;min-height:38px;width:100%;font-size:14px!important;font-weight:700;line-height:1.2;text-align:center;color:var(--fg);background:var(--in);border-radius:8px;white-space:nowrap}
+.dk .qoControls select{appearance:none;text-align-last:center;border:1px solid var(--edge);text-decoration:underline;text-underline-offset:4px}
+.dk .qoControls button[aria-pressed=true]{background:#ffc65d;color:#362000;box-shadow:inset 0 0 0 1px #e9ab34}
+.dk .qoControls button:nth-last-child(-n+2):not([aria-pressed=true]){background:var(--warm);color:var(--a)}
+.dk .qoOptions{min-width:44px!important}
+.dk .qoEditing small{display:block;line-height:1.2}
+.dk .qoEditing button{padding-inline:6px}
+.dk .qoResult{display:block;overflow-wrap:anywhere}
+.dk dialog.qoMenu{margin:auto auto max(8px,env(safe-area-inset-bottom))}

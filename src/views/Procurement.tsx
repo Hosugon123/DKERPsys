@@ -190,6 +190,8 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
   const isNarrow = useIsNarrowScreen();
   const [quick,setQuick]=useState(()=>localStorage.getItem('dk.orderLayout')!=='grid');
   const rapid=isNarrow&&quick;
+  const [dock,setDock]=useState<HTMLDivElement|null>(null)
+  const [actions,setActions]=useState<HTMLDivElement|null>(null)
   const restoredProcurement = useRestoreWorkDraft<ProcurementWorkDraft>(WORK_DRAFT_IDS.procurement);
   /** 僅超級管理員可編輯品項、批價、零售；加盟主可編輯本店零售參考價。 */
   const isSuperAdmin = userRole === 'admin';
@@ -1376,11 +1378,12 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
         <p className="text-center text-zinc-500 py-10 text-sm">此分類沒有品項。</p>
       )}
 
-      {rapid?<div key={submissionId+newOrderDateYmd+stallBasisOrderIds.join(',')+cartDeductedBasisOrderId}>
-        <QuickOrder scope={activeCategory+":"+query} items={visibleItems.filter(i=>i.name.includes(query.trim()))} cart={effectiveCart}
+      {rapid?<div key={submissionId+stallBasisOrderIds.join(',')+cartDeductedBasisOrderId}>
+        <QuickOrder dock={dock} actions={actions} weekday={referenceWeekdayIdx} onDay={selectReferenceWeekday} onMode={setReferenceMode}
+        scope={activeCategory+":"+query} items={visibleItems.filter(i=>i.name.includes(query.trim()))} cart={effectiveCart}
         change={next=>{if(!checkoutInFlightRef.current){setCart(next);setQtyInputDraft({})}}}
         role={userRole} date={newOrderDateYmd} carry={carryoverRemainByItem} orders={basisOrdersList}
-        reference={weekdaySoldRef} label={referenceSoldRowLabel} tick={stallTick}/></div>:
+        reference={weekdaySoldRef} tick={stallTick}/></div>:
       <ul className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-2 sm:gap-2.5">
         {visibleItems.map((item) => {
           const catalogItem = getSupplyItem(item.id, supplyRetailView) ?? item;
@@ -1608,7 +1611,7 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
             'rounded-xl p-2 flex flex-col gap-1.5 lg:flex-row lg:items-center lg:gap-2.5 lg:p-1.5 lg:rounded-lg'
           )}
         >
-          <div className="flex items-center gap-x-1.5 gap-y-1 min-w-0 lg:flex-1 lg:min-w-0">
+          {rapid?<div ref={setDock}/>:<div className="flex items-center gap-x-1.5 gap-y-1 min-w-0 lg:flex-1 lg:min-w-0">
             <span className="text-[10px] lg:text-xs leading-none text-zinc-500 shrink-0">參考</span>
             {showReferenceDataDate ? (
               <span className="text-[10px] lg:text-xs leading-none text-amber-200/90 tabular-nums truncate min-w-0 flex-1 basis-0">
@@ -1656,7 +1659,7 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
                 </option>
               ))}
             </select>
-          </div>
+          </div>}
 
           <div className="flex flex-row flex-nowrap items-center gap-1.5 lg:shrink-0 lg:border-l lg:border-zinc-800/80 lg:pl-2.5">
             <button className="studio basket" type="button" onClick={()=>setTray(true)} aria-label="展開購物車">{previewLines.length} 項 ↑</button>
@@ -1683,10 +1686,9 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
               </div>
             </div>
             <div className="flex shrink-0 gap-1 items-stretch">
-              <button data-action="clear"
+              {rapid?<div ref={setActions}/>:<button data-action="clear"
                 type="button"
                 onClick={() => {
-                  if(rapid && !window.confirm('確定清空所有分類的叫貨數量？'))return;
                   setCart({});
                   setQtyInputDraft({});
                   setSubmitModalOpen(false);
@@ -1694,7 +1696,7 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
                 className="min-w-0 h-9 lg:h-8 px-2.5 rounded-lg border border-zinc-600 bg-zinc-900/80 text-zinc-200 text-xs font-semibold hover:bg-zinc-800 active:scale-[0.98]"
               >
                 清空
-              </button>
+              </button>}
               <button data-action="submit"
                 type="button"
                 onClick={openSubmitConfirm}
