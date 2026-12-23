@@ -29,11 +29,11 @@ export default function LoginScreen({ onSuccess }: LoginScreenProps) {
       <ForgotPasswordModal open={forgotOpen} onClose={() => setForgotOpen(false)} />
       <div className="w-full max-w-md rounded-2xl border border-zinc-800 bg-[#111111] p-8 shadow-xl shadow-black/40">
         <div className="mb-8 text-center">
-          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center overflow-hidden rounded-xl border border-zinc-700 bg-zinc-900 shadow-lg shadow-black/30">
+          <div className="mx-auto mb-4 flex h-24 w-24 items-center justify-center overflow-hidden rounded-xl border border-zinc-700 bg-zinc-900 shadow-lg shadow-black/30">
             <img
-              src="/brand-logo-v2.png"
+              src="/brand-dk3.png"
               alt="達客東山鴨頭 Logo"
-              className="h-full w-full object-contain p-1"
+              className="h-full w-full object-contain"
             />
           </div>
           <h1 className="text-xl font-bold tracking-tight">達客東山鴨頭訂單系統</h1>

@@ -3,7 +3,7 @@ import { setLocalStorageItemWithQuotaRecovery } from './localStorageGuard';
 
 export const PWA_ICON_STORAGE_KEY = 'dongshan_pwa_icon_v1';
 
-export const DEFAULT_PWA_ICON_URL = '/brand-logo.png';
+export const DEFAULT_PWA_ICON_URL = '/brand-dk3.png';
 
 export const PWA_ICON_UPDATED_EVENT = 'pwaIconUpdated';
 

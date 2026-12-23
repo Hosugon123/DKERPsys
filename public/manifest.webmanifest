@@ -9,13 +9,13 @@
   "lang": "zh-Hant",
   "icons": [
     {
-      "src": "/brand-logo.png",
+      "src": "/brand-dk3.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/brand-logo.png",
+      "src": "/brand-dk3.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"

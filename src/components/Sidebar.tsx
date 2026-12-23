@@ -198,7 +198,7 @@ export default function Sidebar({
         <div className="flex items-center gap-3 px-4 mb-3">
           <div className="w-10 h-10 shrink-0 rounded-lg overflow-hidden border border-ds bg-ds-surface shadow-lg shadow-black/10">
             <img
-              src="/brand-logo-v2.png"
+              src="/brand-dk3.png"
               alt="達客東山鴨頭 Logo"
               className="h-full w-full object-cover"
             />
