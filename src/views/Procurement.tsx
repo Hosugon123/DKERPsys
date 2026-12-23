@@ -1,3 +1,4 @@
+import {jinHint} from '../lib/liangJinQty'
 import QuickOrder from '../QuickOrder';
 import { viewportBottom } from '../lib/standaloneFrame';
 import {
@@ -1148,18 +1149,15 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
                     <div className="flex flex-wrap gap-x-4 gap-y-0.5 text-xs sm:text-sm text-zinc-500 tabular-nums">
                       <span>
                         帶出 <span className="text-zinc-300">{c.out.toLocaleString()}</span>
-                        <LiangJinQtyHint liangQty={c.out} pieceUnit={item.pieceUnit} className="text-[10px] sm:text-xs" />{' '}
-                        {item.pieceUnit}
+                        {' '}{item.pieceUnit}<LiangJinQtyHint liangQty={c.out} pieceUnit={item.pieceUnit} className="text-[10px] sm:text-xs" />
                       </span>
                       <span>
                         剩餘 <span className="text-zinc-300">{c.remain.toLocaleString()}</span>
-                        <LiangJinQtyHint liangQty={c.remain} pieceUnit={item.pieceUnit} className="text-[10px] sm:text-xs" />{' '}
-                        {item.pieceUnit}
+                        {' '}{item.pieceUnit}<LiangJinQtyHint liangQty={c.remain} pieceUnit={item.pieceUnit} className="text-[10px] sm:text-xs" />
                       </span>
                       <span>
                         售出 <span className="text-amber-300/90 font-medium">{c.sold.toLocaleString()}</span>
-                        <LiangJinQtyHint liangQty={c.sold} pieceUnit={item.pieceUnit} className="text-[10px] sm:text-xs" />{' '}
-                        {item.pieceUnit}
+                        {' '}{item.pieceUnit}<LiangJinQtyHint liangQty={c.sold} pieceUnit={item.pieceUnit} className="text-[10px] sm:text-xs" />
                       </span>
                       <span className="text-zinc-400">
                         {`售出面額 $ ${Math.round(c.soldRevenue).toLocaleString()}`}
@@ -1456,12 +1454,11 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
                   <span>昨日剩貨</span>
                   <span className="tabular-nums text-zinc-300">
                     {(carryoverRemainByItem[catalogItem.id] ?? 0).toLocaleString()}
-                    <LiangJinQtyHint
+                    {' '}{priceUnit}<LiangJinQtyHint
                       liangQty={carryoverRemainByItem[catalogItem.id] ?? 0}
                       pieceUnit={priceUnit}
                       className="text-[0.625rem]"
-                    />{' '}
-                    {priceUnit}
+                    />
                   </span>
                 </div>
                 {!isConsumableItem(catalogItem) && (
@@ -1473,10 +1470,10 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
                         weekdaySoldRef.outByProductId.has(catalogItem.id)) ? (
                         <>
                           {weekdaySoldRef.estimatedProductIds.has(catalogItem.id) && <span className="text-xs">估 </span>}
-                          {(weekdaySoldRef.soldByProductId.get(catalogItem.id) ?? 0).toLocaleString()}
+                          {(weekdaySoldRef.soldByProductId.get(catalogItem.id) ?? 0).toLocaleString()}{jinHint(weekdaySoldRef.soldByProductId.get(catalogItem.id)??0,priceUnit)}
                           <span className="text-zinc-500">/</span>
                           <span className="text-emerald-300/90">
-                            {(weekdaySoldRef.outByProductId.get(catalogItem.id) ?? 0).toLocaleString()}
+                            {(weekdaySoldRef.outByProductId.get(catalogItem.id) ?? 0).toLocaleString()}{jinHint(weekdaySoldRef.outByProductId.get(catalogItem.id)??0,priceUnit)}
                           </span>
                         </>
                       ) : (
@@ -1489,19 +1486,18 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
                   <span>下單數量</span>
                   <span className="tabular-nums text-amber-300">
                     {effectiveOrderQty.toLocaleString()}
-                    <LiangJinQtyHint liangQty={effectiveOrderQty} pieceUnit={priceUnit} className="text-[0.625rem]" /> {priceUnit}
+                    {' '}{priceUnit}<LiangJinQtyHint liangQty={effectiveOrderQty} pieceUnit={priceUnit} className="text-[0.625rem]" />
                   </span>
                 </div>
                 <div className="flex items-center justify-between gap-2">
                   <span>預計帶出</span>
                   <span className="tabular-nums text-emerald-300">
                     {roundProcurementQty((carryoverRemainByItem[catalogItem.id] ?? 0) + effectiveOrderQty).toLocaleString()}
-                    <LiangJinQtyHint
+                    {' '}{priceUnit}<LiangJinQtyHint
                       liangQty={roundProcurementQty((carryoverRemainByItem[catalogItem.id] ?? 0) + effectiveOrderQty)}
                       pieceUnit={priceUnit}
                       className="text-[0.625rem]"
-                    />{' '}
-                    {priceUnit}
+                    />
                   </span>
                 </div>
               </div>
@@ -1715,7 +1711,7 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
         </div>
       </div>
 
-      {tray&&<div className="studio veil" onClick={()=>setTray(false)}><section role="dialog" aria-label="購物車" onClick={e=>e.stopPropagation()}><header><b>本次叫貨 · {previewLines.length} 項</b><button onClick={()=>setTray(false)}>關閉 ×</button></header>{previewLines.length===0&&<p>還沒選商品，先用 ＋ 加入。</p>}{previewLines.map(l=><div key={l.productId}><b>{l.name}</b><span>{l.qty} {l.unit}</span><strong>$ {(l.qty*l.unitPrice).toLocaleString()}</strong></div>)}<header>批貨合計 <b>$ {totalPayablePrice.toLocaleString()}</b></header><button className="proGold" onClick={()=>setTray(false)}>返回批貨頁</button></section></div>}
+      {tray&&<div className="studio veil" onClick={()=>setTray(false)}><section role="dialog" aria-label="購物車" onClick={e=>e.stopPropagation()}><header><b>本次叫貨 · {previewLines.length} 項</b><button onClick={()=>setTray(false)}>關閉 ×</button></header>{previewLines.length===0&&<p>還沒選商品，先用 ＋ 加入。</p>}{previewLines.map(l=><div key={l.productId}><b>{l.name}</b><span>{l.qty} {l.unit}{jinHint(l.qty,l.unit)}</span><strong>$ {(l.qty*l.unitPrice).toLocaleString()}</strong></div>)}<header>批貨合計 <b>$ {totalPayablePrice.toLocaleString()}</b></header><button className="proGold" onClick={()=>setTray(false)}>返回批貨頁</button></section></div>}
       {submitModalOpen && (
         <div
           className="fixed inset-0 z-[200] flex items-end sm:items-center justify-center sm:p-4 bg-black/70 backdrop-blur-sm"

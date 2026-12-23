@@ -25,3 +25,9 @@
 .dk .qoKeys button{font-size:19px;min-height:clamp(42px,6dvh,56px)}
 .dk .qoPad .qoBar button:nth-child(n+4){background:var(--warm);color:var(--a)}
 .dk [data-view=procurement]:has(.qoPad) .procurement-checkout-dock{display:none}
+.dk .qoSteps{display:grid;grid-template-columns:clamp(54px,18vw,82px) minmax(0,1fr) clamp(54px,18vw,82px);gap:6px;margin:6px 0}
+.dk .qoSteps button{min-height:48px;font-size:25px;line-height:1.2}
+.dk .qoSteps button.qoQty{max-width:none;background:var(--card);font-size:20px}
+.dk .qoSteps button:last-child{background:var(--warm);color:var(--a)}
+.dk .qoSteps small{display:block}
+.dk .qoLine button{max-width:60%}

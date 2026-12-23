@@ -1505,7 +1505,7 @@ function OpenStoreOrderSummaryPanel({
                     <tr key={line.productId || `${line.name}-${line.unit}`}>
                       <td className="px-3 py-2 text-zinc-200">{line.name}</td>
                       <td className="px-3 py-2 text-right tabular-nums text-amber-200">
-                        {fmtLineQty(line.qty)} {line.unit}
+                        {formatOrderPrintSlipTableQty(line)}
                       </td>
                       <td className="px-3 py-2 text-right tabular-nums text-zinc-300">
                         $ {line.amount.toLocaleString(Format.Locale)}

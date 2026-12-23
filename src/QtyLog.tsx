@@ -1,3 +1,4 @@
+import {jinHint} from './lib/liangJinQty'
 import {useState,useEffect} from 'react'
 import {auditKey,records,notice,visible,type Entry} from './lib/qtyAudit'
 import {getDataScopeContext} from './lib/dataScope'
@@ -22,7 +23,7 @@ export function Log({order,center=false}:{order?:string,center?:boolean}){
  <small>{e.store} · {e.order}</small>
  {e.changes.map((c,i)=>{
  const effect=Math.round((c.after-c.before)*c.price*100)/100
- return <div key={i}><p>{c.name}　<strong>{fmt(c.before)} → {fmt(c.after)} {c.unit}</strong></p>
+ return <div key={i}><p>{c.name}　<strong>{fmt(c.before)}{jinHint(c.before,c.unit)} → {fmt(c.after)} {c.unit}{jinHint(c.after,c.unit)}</strong></p>
  {(e.source!=='訂單已儲存'||role!=='employee')&&<small>{e.source!=='訂單已儲存'?'剩餘不變時，應繳預估':'叫貨金額'} {effect>0?'+':effect<0?'−':''}${fmt(Math.abs(effect))} · 單價 ${fmt(c.price)}</small>}</div>})}</article>)}</div></details>
 }
 export function Alerts(){
@@ -49,5 +50,5 @@ export function Alerts(){
  useEffect(()=>{if(item){const timer=setTimeout(()=>set(a=>a.slice(1)),4600);return ()=>clearTimeout(timer)}},[item])
  if(!item||!visible(item))return null
  const c=item.changes[0]
- return <button type="button" className="qtyToast" role="status" onClick={()=>set(a=>a.slice(1))}>{item.by} · {item.source}已記名　×<br/>{c.name} {fmt(c.before)} → {fmt(c.after)} {c.unit}{item.changes.length>1?' 等 '+item.changes.length+' 項':''}</button>
+ return <button type="button" className="qtyToast" role="status" onClick={()=>set(a=>a.slice(1))}>{item.by} · {item.source}已記名　×<br/>{c.name} {fmt(c.before)}{jinHint(c.before,c.unit)} → {fmt(c.after)} {c.unit}{jinHint(c.after,c.unit)}{item.changes.length>1?' 等 '+item.changes.length+' 項':''}</button>
 }

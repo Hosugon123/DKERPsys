@@ -1,3 +1,4 @@
+import {jinHint} from './lib/liangJinQty'
 import AdjustControl,{type AdjustConfig} from './AdjustPick'
 import {readSession} from './lib/authSession'
 import {useState} from 'react'
@@ -24,7 +25,7 @@ export default function CheckGoods({slips,adjust}:{slips:Slip[],adjust?:AdjustCo
  <progress value={done} max={entries.length||1}/>
  <p>依列印總和核對全部待出貨訂單。勾選只存於此裝置，不會出貨。確認調量會修改指定訂單與金額。</p>
  <div className="verifyGrid"><table><thead><tr><th>商品</th>{stores.map(s=><th key={s}>{s}</th>)}<th>總量</th></tr></thead><tbody>
- {entries.map(x=><tr key={x.key} data-done={checked[x.key]===x.sig}><th><label><input type="checkbox" checked={checked[x.key]===x.sig} onChange={e=>save({...checked,[x.key]:e.target.checked?x.sig:''})}/>{x.name}</label></th>{x.counts.map((n,i)=><td key={i}>{+n.toFixed(3)||'—'}</td>)}<td><b>{+x.counts.reduce((a,b)=>a+b,0).toFixed(3)}</b> {x.unit}<AdjustControl config={adjust} product={x.product} unit={x.unit}/></td></tr>)}
+ {entries.map(x=><tr key={x.key} data-done={checked[x.key]===x.sig}><th><label><input type="checkbox" checked={checked[x.key]===x.sig} onChange={e=>save({...checked,[x.key]:e.target.checked?x.sig:''})}/>{x.name}</label></th>{x.counts.map((n,i)=><td key={i}>{+n.toFixed(3)||'—'}{n>0&&<small>{jinHint(+n.toFixed(3),x.unit)}</small>}</td>)}<td><b>{+x.counts.reduce((a,b)=>a+b,0).toFixed(3)}</b> {x.unit}<small>{jinHint(+x.counts.reduce((a,b)=>a+b,0).toFixed(3),x.unit)}</small><AdjustControl config={adjust} product={x.product} unit={x.unit}/></td></tr>)}
  </tbody></table></div>
  {done>0&&<button type="button" onClick={()=>{if(confirm('清除全部核對記號？'))save({})}}>清除核對記號</button>}
  </details>

@@ -13,11 +13,14 @@ export function jinFromLiangQty(liangQty: number): number | null {
   return liangQty / LIANG_PER_JIN;
 }
 
-/** 斤之數字字串：四捨五入至小數點後一位；整數不顯示小數。 */
-export function formatJinFromLiangQty(liangQty: number): string {
-  const jin = jinFromLiangQty(liangQty);
-  if (jin == null) return '';
-  const rounded = Math.round(jin * 10) / 10;
-  if (Number.isInteger(rounded)) return String(rounded);
-  return rounded.toLocaleString('zh-TW', { maximumFractionDigits: 1, minimumFractionDigits: 1 });
+/** 叫貨精度為 0.001 兩，換算至多需要七位小數。 */
+export function formatJinFromLiangQty(qty:number) {
+  const jin=jinFromLiangQty(qty)
+  return jin==null?'':String(+jin.toFixed(7))
+}
+
+export function jinHint(qty:number|string|undefined,unit?:string|null) {
+  if(!pieceUnitIsLiang(unit)||qty==null||String(qty).trim()==='')return ''
+  const jin=formatJinFromLiangQty(Number(qty))
+  return jin?'（'+jin+' 斤）':''
 }

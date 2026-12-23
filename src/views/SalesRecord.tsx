@@ -1,3 +1,4 @@
+import {jinHint} from '../lib/liangJinQty'
 import {Manual} from '../Thumb'
 import {Log} from '../QtyLog'
 import {records} from '../lib/qtyAudit'
@@ -965,7 +966,7 @@ onClick={()=>{startStallEdit(order);setManual(true)}}
 <div className="srFlex"><b>商品明細</b><select aria-label="商品排序" value={sort} onChange={e=>sortBy(+e.target.value)}>{['原順序','銷量最高','銷額最高','餘貨率最高'].map((t,i)=><option key={t} value={i}>{t}</option>)}</select></div>
 <div className="srTabs">{['全部','售完','剩餘','異常'].map((t,i)=><button type="button" key={t} aria-pressed={kind===i} onClick={()=>pickKind(i)}>{t}</button>)}</div>
 <div className="srLine"><span>品項</span><span>帶出</span><span>售出</span><span>剩餘</span><span>餘貨率</span></div>
-{shown.map(({item,c,line,sold,unitRetail})=><details key={item.id}><summary className="srLine"><b>{item.name} ›</b><span>{c.out}</span><span>{c.remainUnfilled?'—':+sold.toFixed(3)}</span><span>{c.remainUnfilled?'—':c.remain}</span><strong className={c.leftRatePct>=30?'srRed':''}>{c.remainUnfilled?'—':c.leftRatePct.toFixed(1)+'%'}</strong></summary>
+{shown.map(({item,c,line,sold,unitRetail})=><details key={item.id}><summary className="srLine"><b>{item.name} ›</b><span>{c.out}<small>{jinHint(c.out,item.pieceUnit)}</small></span><span>{c.remainUnfilled?'—':+sold.toFixed(3)}<small>{!c.remainUnfilled&&jinHint(+sold.toFixed(3),item.pieceUnit)}</small></span><span>{c.remainUnfilled?'—':c.remain}<small>{!c.remainUnfilled&&jinHint(c.remain,item.pieceUnit)}</small></span><strong className={c.leftRatePct>=30?'srRed':''}>{c.remainUnfilled?'—':c.leftRatePct.toFixed(1)+'%'}</strong></summary>
 <div className="srInset">{item.pieceUnit} · 單價 {cash(unitRetail)} · 預估 {cash(c.estPrice)}<br/>銷額 {c.remainUnfilled?'—':cash(c.soldRevenue)} · 剩餘 {c.remainUnfilled?'—':cash(c.remValue)} {line.remainSource==='estimated'?' · 估算':''}</div></details>)}
 {!shown.length&&<p>沒有符合的商品</p>}
 {isStallEditThis&&manualOpen&&!draftConflict&&!stallSaveBusy&&!orderDateSaving&&<Manual key={sourceRevisionMs} label={info.store+' · '+info.date} rows={allRows} out={(id,n)=>setStallLineQtyInput(id,'out',n)} save={(ids,n)=>ids.forEach(id=>setStallLineQtyInput(id,'remain',n))} review={()=>setManual(false)} close={()=>setManual(false)}/>}

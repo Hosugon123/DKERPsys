@@ -1,3 +1,4 @@
+import {jinHint} from '../lib/liangJinQty'
 import {Log as QtyLog} from '../QtyLog'
 import {record as recordQty} from '../lib/qtyAudit'
 import Thumb,{Manual} from '../Thumb'
@@ -805,7 +806,7 @@ export default function StallInventory({ userRole }: { userRole: UserRole }) {
              <h3>預覽估算剩餘</h3>
              <p>實收 <strong>${money(revenue??0)}</strong> · 帶出 {carried.length} 項</p>
              <small>以下是推算數量，會影響下次帶貨。取消不會更動盤點。</small>
-             <div className="estItems">{carried.map(({item})=><div key={item.id}><span>{item.name}</span><b>約 {preview.snapshot.lines[item.id]?.remain} {item.pieceUnit}</b></div>)}</div>
+             <div className="estItems">{carried.map(({item})=><div key={item.id}><span>{item.name}</span><b>約 {preview.snapshot.lines[item.id]?.remain} {item.pieceUnit}{jinHint(preview.snapshot.lines[item.id]?.remain,item.pieceUnit)}</b></div>)}</div>
              <div className="estActions"><button type="button" autoFocus onClick={()=>setPreview(null)}>取消</button>
              <button type="button" disabled={!!blockEstimate||preview.key!==signature(snap)} onClick={applyEstimate}>確認套用估算</button></div>
             </dialog>}

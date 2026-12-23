@@ -1,3 +1,6 @@
+import Receive from './Receive'
+import CheckGoods from './CheckGoods'
+import {jinHint} from './lib/liangJinQty'
 import {setSupplyItemOverride} from './lib/userCatalogState'
 import {BASE_SUPPLY_ITEMS} from './lib/supplyCatalog'
 import {it,expect,vi} from 'vitest'
@@ -30,6 +33,13 @@ for(const role of ['admin','franchisee','employee'] as const)it(role+' quick edi
  try{
  await act(async()=>root.render(createElement(Procurement,{userRole:role})))
  expect(q('.qo article button').disabled).toBe(false)
+ const step='.qo article:nth-of-type(3) .qoSteps'
+ await click(step+' button:last-child')
+ expect(q('.qoPad')).toBeNull()
+ expect(q(step+' .qoQty').textContent).toBe('1（0.0625 斤）')
+ await click(step+' button:first-child')
+ expect(q(step+' .qoQty').textContent).toBe('0（0 斤）')
+ expect(q(step+' button:first-child').disabled).toBe(true)
  await click('.qo article button')
  expect(q('.qoQty').textContent).toBe(role==='franchisee'?'11':'15')
  await tap('.qoPad','+10')
@@ -47,7 +57,7 @@ for(const role of ['admin','franchisee','employee'] as const)it(role+' quick edi
  await click('.qo article:nth-of-type(3) .qoQty')
  await tap('.qoPad','轉斤')
  await tap('.qoKeys','7')
- expect(q('.qo article:nth-of-type(3) .qoQty').textContent).toBe('112')
+ expect(q('.qo article:nth-of-type(3) .qoQty').textContent).toBe('112（7 斤）')
  await tap('.qoPad','完成')
  const search=q('[aria-label=快速找品項]')
  const find=async(value:string)=>act(async()=>{
@@ -60,8 +70,21 @@ for(const role of ['admin','franchisee','employee'] as const)it(role+' quick edi
  await click('.qo dialog button')
  await click('dialog .qoGold')
  await find('')
- expect(q('.qo article:nth-of-type(3) .qoQty').textContent).toBe('112')
+ expect(q('.qo article:nth-of-type(3) .qoQty').textContent).toBe('112（7 斤）')
  await tap('.qo','原雙欄模式')
  expect(host.querySelectorAll<HTMLInputElement>('input[name^=qty-]')[1].value).toBe('210')
  }finally{await act(async()=>root.unmount());host.remove();vi.useRealTimers()}
 },20000)
+it('shows exact jin on receipt, each store and shipping total without converting pieces',async()=>{
+ expect(jinHint(4,'兩')).toBe('（0.25 斤）')
+ expect(jinHint(0.001,'兩')).toBe('（0.0000625 斤）')
+ expect(jinHint(8,'片')).toBe('')
+ const lines=[{productId:'bean',name:'豆皮',qty:56,unit:'兩'}]
+ const host=document.createElement('div'),root=createRoot(host)
+ await act(async()=>root.render(createElement(Receive,{id:'test',lines})))
+ expect(host.textContent).toContain('56 兩（3.5 斤）')
+ await act(async()=>root.render(createElement(CheckGoods,{slips:['甲','乙'].map(storeLabel=>({storeLabel,orderId:storeLabel,lines}))})))
+ expect(host.textContent?.match(/3.5 斤/g)).toHaveLength(2)
+ expect(host.textContent).toContain('112 兩（7 斤）')
+ await act(async()=>root.unmount())
+})

@@ -1,3 +1,4 @@
+import {jinHint} from './lib/liangJinQty'
 import {useEffect,useRef,useState} from 'react'
 import {aggregateOrderLinesForSave, effectiveOrderDateYmd,getOrderStorageRevisionMs,orderHasStallCountCompleted,orderLineQtyMapsEqual,readMergedOrderByIdFromStores,type OrderHistoryEntry,type FranchiseManagementOrder} from './lib/orderHistoryStorage'
 import {recordUpdatedAtMs} from './lib/bundleRecordMerge'
@@ -59,11 +60,11 @@ function AdjustPick({choices,blocked,save,close}:AdjustProps){
  <h3>調整貨量 · {choices[0].order.lines[choices[0].index].name}</h3>
  {blocked&&!busy&&<p>請先完成或取消其他訂單編輯。</p>}
  {!picked?choices.map(c=><button type="button" className="pickChoice" key={c.order.id} disabled={blocked} onClick={()=>{pick(c);set(String(c.order.lines[c.index].qty));warn('')}}>
- <b>{c.store} · {c.order.lines[c.index].qty} {c.order.lines[c.index].unit}</b><br/>{effectiveOrderDateYmd(c.order)} · 尾碼 {c.order.id.slice(-8)}　調整 ›</button>):
- line&&<><b>{picked.store} · {line.name}　{line.qty} {line.unit}</b>
+ <b>{c.store} · {c.order.lines[c.index].qty} {c.order.lines[c.index].unit}{jinHint(c.order.lines[c.index].qty,c.order.lines[c.index].unit)}</b><br/>{effectiveOrderDateYmd(c.order)} · 尾碼 {c.order.id.slice(-8)}　調整 ›</button>):
+ line&&<><b>{picked.store} · {line.name}　{line.qty} {line.unit}{jinHint(line.qty,line.unit)}</b>
  <p>{effectiveOrderDateYmd(picked.order)} · 尾碼 {picked.order.id.slice(-8)}</p>
  <div className="stepPick">{[-2,-1,0,1,2].map(d=>d?<button key={d} type="button" disabled={busy||!valid||qty+d<0} onClick={()=>set(String(roundProcurementQty(qty+d)))}>{d>0?'+':''}{d}</button>:<input key="qty" aria-label="調整後數量" inputMode="decimal" disabled={busy} value={value} onChange={e=>set(e.target.value)}/>)}</div>
- {next?<p>{line.qty} → {qty} {line.unit}　叫貨總額 {money(picked.order.totalAmount)} → {money(next.totalAmount)}{qty===0?'（移除此品項）':''}</p>:<p>請輸入有效數量，最多三位小數。</p>}
+ {next?<p>{line.qty}{jinHint(line.qty,line.unit)} → {qty} {line.unit}{jinHint(qty,line.unit)}　叫貨總額 {money(picked.order.totalAmount)} → {money(next.totalAmount)}{qty===0?'（移除此品項）':''}</p>:<p>請輸入有效數量，最多三位小數。</p>}
  {next&&!next.lines.length&&<p>整張訂單不能為零，請改用取消訂單。</p>}
  {error&&<p role="alert">{error}</p>}
  <button type="button" disabled={busy} onClick={close}>取消</button>

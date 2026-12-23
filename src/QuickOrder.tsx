@@ -2,7 +2,7 @@ import {useState,useRef,useMemo,useLayoutEffect} from 'react'
 import {quickHistory,type ProcurementWeekdaySoldRef} from './lib/procurementWeekdayReference'
 import {effectiveOrderDateYmd,loadOrderHistory,orderMatchesProcurementSoldReferenceScope,type OrderHistoryEntry} from './lib/orderHistoryStorage'
 import {estimatedRetailPerPackage,procurementCheckoutUnitPrice,supplyItemPriceUnitLabel as unit,userRoleToSupplyRetailView,type SupplyItem} from './lib/supplyCatalog'
-import {pieceUnitIsLiang} from './lib/liangJinQty'
+import {jinHint,pieceUnitIsLiang} from './lib/liangJinQty'
 import {roundProcurementQty as round,PROCUREMENT_QTY_MAX as max} from './lib/stallMath'
 import type {UserRole} from './views/Orders'
 import './quickOrder.css'
@@ -29,7 +29,7 @@ export default function QuickOrder({scope,items,cart,change,orders,date,role,car
  const previousScope=useRef(scope)
  useLayoutEffect(()=>{
    if(previousScope.current!==scope){
-     previousScope.current=scope;close();filter(false);sheet.current?.close()
+     previousScope.current=scope;close();hold('');filter(false);sheet.current?.close()
    }
  },[scope])
  const [id,select]=useState(''),[raw,set]=useState(''),[fresh,replace]=useState(true),[jin,convert]=useState(false)
@@ -46,7 +46,8 @@ export default function QuickOrder({scope,items,cart,change,orders,date,role,car
    }
    return totals
  },[last])
- const list=items.filter(i=>!empty||!cart[i.id]||i.id===id)
+ const [stepping,hold]=useState('')
+ const list=items.filter(i=>!empty||!cart[i.id]||i.id===id||i.id===stepping)
  const index=list.findIndex(i=>i.id===id),item=list[index],factor=jin?16:1
  const q=cart[id]||0
  function info(i:SupplyItem){
@@ -60,8 +61,16 @@ export default function QuickOrder({scope,items,cart,change,orders,date,role,car
    if(n)next[id]=n;else delete next[id]
    set(value);change(next);remember({before:before.current,after:next})
  }
+ function bump(k:string,delta:number){
+   const next={...cart},n=round((cart[k]||0)+delta)
+   if(n)next[k]=n;else delete next[k]
+   if(empty)hold(k)
+   if(id===k){set(String(n/factor));replace(true);before.current=cart}
+   else if(id)close()
+   remember({before:cart,after:next});change(next)
+ }
  function open(i:SupplyItem,copy?:number){
-   if(i.id!==id)before.current=cart
+   hold('');if(i.id!==id)before.current=cart
    select(i.id);convert(false);replace(true);set(String(copy??cart[i.id]??0))
    if(copy!=null){
      const next={...cart,[i.id]:copy}
@@ -89,7 +98,7 @@ export default function QuickOrder({scope,items,cart,change,orders,date,role,car
    if(v!=null){put(v);replace(key==='清零')}
  }
  function preview(k:string){close();choose(k);method(-1);sheet.current?.showModal()}
- const changes=mode<0?[]:list.filter(i=>!target||target===i.id).flatMap(i=>{
+ const changes=mode<0?[]:list.filter(i=>target?target===i.id:!empty||!cart[i.id]).flatMap(i=>{
    const n=info(i).values[mode]
    return n!=null&&n>0&&n<=max&&n!==cart[i.id]?[{i,n}]:[]
  })
@@ -98,29 +107,34 @@ export default function QuickOrder({scope,items,cart,change,orders,date,role,car
    return (role==='employee'?'':'批 '+money(procurementCheckoutUnitPrice(i,role)*n)+' · ')+'預售 '+money(estimatedRetailPerPackage(i)*n)
  }
  return <div className="qo">
- <div className="qoBar"><button aria-pressed={empty} onClick={()=>{close();filter(!empty)}}>未填</button><button onClick={()=>show(!expand)}>{expand?'收合':'全部數據'}</button>
+ <div className="qoBar"><button aria-pressed={empty} onClick={()=>{close();hold('');filter(!empty)}}>未填</button><button onClick={()=>show(!expand)}>{expand?'收合':'全部數據'}</button>
  <button disabled={!same} onClick={()=>{if(undo&&same){close();change(undo.before);remember(null)}}}>復原</button>
  <button className="qoGold" onClick={()=>preview('')}>整批帶入</button></div>
  <small>上週 {week.slice(5).replace('-','/')} 帶出 · 點數量微調 · {list.length} 項</small>
  {!list.length&&empty&&<p>沒有未填品項</p>}
  {list.map(i=>{
+ const amount=(v?:number)=>f(v)+jinHint(v,unit(i))
  const k=i.id,{r,values}=info(i),[out,avg,prev,sug]=values,n=cart[k]||0,rem=carry[k]||0
  return <article key={k} ref={k===id?row:null} aria-current={k===id}>
- <div className="qoLine"><div><b>{i.name}</b> <small>{unit(i)}</small><small style={{display:'block'}}>售 {f(r?.sold)} · 剩 {f(r?.remain)}{r?.estimated?'（含估）':''}</small></div>
- <button disabled={!out||out>max} aria-label={i.name+' 上週帶出 '+f(out)} onClick={()=>open(i,out)}>上週 {f(out)}</button>
- <button className="qoQty" aria-label={i.name+' 叫貨數量 '+n} onClick={()=>open(i)}>{f(n)}</button></div>
+ <div className="qoLine"><div><b>{i.name}</b> <small>{unit(i)}</small></div>
+ <button disabled={!out||out>max} aria-label={i.name+' 上週帶出 '+amount(out)} onClick={()=>open(i,out)}>上週 {amount(out)}</button></div>
+ <div className="qoSteps">
+ <button type="button" aria-label={i.name+' 減一'+unit(i)} disabled={!n} onClick={()=>bump(k,-1)}>−</button>
+ <button className="qoQty" aria-label={i.name+' 叫貨數量 '+amount(n)} onClick={()=>open(i)}>{f(n)}<small>{jinHint(n,unit(i))}</small></button>
+ <button type="button" aria-label={i.name+' 加一'+unit(i)} disabled={n>=max} onClick={()=>bump(k,1)}>＋</button></div>
+ <small>售 {amount(r?.sold)} · 剩 {amount(r?.remain)}{r?.estimated?'（含估）':''}</small>
  <div className="qoTrack"><div style={{width:(out&&r?.sold!=null?r.sold/out*100:0)+'%'}}/></div>
- <details open={expand||undefined} key={String(expand)}><summary>均售 {f(avg)}　建議 {f(sug)} {rem>0?' · 餘 '+f(rem):''}</summary>
- <div className="qoStats"><span>上週剩餘率 {out&&r?.remain!=null?(100*r.remain/out).toFixed(1)+'%':'—'}</span><span>最高售出 {r?.count?f(r.peak):'—'}</span>
- <span>上週售完 {r?.time||'—'}</span><span>上次叫貨 {f(prev)}</span><span>前次剩貨 {f(rem)}</span><span>預計帶出 {f(n+rem)}</span>
- <span>{label} {reference.outByProductId.has(k)?f(reference.soldByProductId.get(k)??0):'—'}</span><span>有效樣本 {r?.count||0} 天</span></div>
+ <details open={expand||undefined} key={String(expand)}><summary>均售 {amount(avg)}　建議 {amount(sug)} {rem>0?' · 餘 '+amount(rem):''}</summary>
+ <div className="qoStats"><span>上週剩餘率 {out&&r?.remain!=null?(100*r.remain/out).toFixed(1)+'%':'—'}</span><span>最高售出 {r?.count?amount(r.peak):'—'}</span>
+ <span>上週售完 {r?.time||'—'}</span><span>上次叫貨 {amount(prev)}</span><span>前次剩貨 {amount(rem)}</span><span>預計帶出 {amount(n+rem)}</span>
+ <span>{label} {reference.outByProductId.has(k)?amount(reference.soldByProductId.get(k)??0):'—'}</span><span>有效樣本 {r?.count||0} 天</span></div>
  <small>{prices(i,n)} · 單位預售 {money(estimatedRetailPerPackage(i))}</small> <button onClick={()=>preview(k)}>單項帶入</button></details>
  </article>})}
  {item&&<><div style={{height:'min(420px,80dvh)'}}/><div className="qoPad" ref={pad}>
- <div className="qoLine"><b>{item.name}　{raw} {jin?'斤':unit(item)}</b>
+ <div className="qoLine"><b>{item.name}　{raw} {jin?'斤':unit(item)}{!jin&&jinHint(q,unit(item))}</b>
  {pieceUnitIsLiang(unit(item))&&<button onClick={()=>{set(String(q/(jin?1:16)));convert(!jin);replace(true)}}>{jin?'轉兩':'轉斤'}</button>}
  <button onClick={close}>完成</button></div>
- <div className="qoLine"><small>{pieceUnitIsLiang(unit(item))?f(q)+' 兩 = '+q/16+' 斤 · ':''}{prices(item,q)}</small>
+ <div className="qoLine"><small>{jin?f(q)+' 兩'+jinHint(q,unit(item))+' · ':''}{prices(item,q)}</small>
  <button onClick={()=>{hand(!left);localStorage.setItem('dk.quickHand',left?'right':'left')}}>{left?'左手':'右手'} ⇄</button></div>
  <div className="qoBar">{[-10,-5,-1,1,5,10].map(n=><button key={n} disabled={q+n*factor>max} onClick={()=>{put(String(Math.max(0,q+n*factor)/factor));replace(true)}}>{n>0?'+':''}{n}</button>)}</div>
  <div className="qoKeys">{(left?['退格','1','2','3','清零','4','5','6','7','8','9','.','0','上項']:['1','2','3','退格','4','5','6','清零','7','8','9','.','0','上項']).map(k=><button key={k} disabled={k==='上項'&&!index} onClick={()=>pick(k)}>{k}</button>)}
@@ -129,7 +143,7 @@ export default function QuickOrder({scope,items,cart,change,orders,date,role,car
  <dialog ref={sheet} aria-label="帶入預覽"><b>{target?list.find(i=>i.id===target)?.name:'目前清單 '+list.length+' 項'} · {mode<0?'帶入方式':modes[mode]}</b>
  <p>只更新有正數資料的品項，其他保留。帶入的是叫貨量，請核對前次剩貨。</p>
  {mode<0?<>{modes.map((m,k)=><button key={m} onClick={()=>method(k)}>{m} {k===2&&last?effectiveOrderDateYmd(last):''} ›</button>)}<small>平均採同星期有帶出且已盤點的日子。建議取均售與上週售出的平均，記錄早於 22 時售完時加 10%，四捨五入。可能含估算。</small></>:<>
- <div className="qoReview">{changes.map(({i,n})=><p key={i.id}>{i.name}　{f(cart[i.id]||0)} → {f(n)} {unit(i)} {rows.get(i.id)?.estimated?'（含估）':''}</p>)}</div>
+ <div className="qoReview">{changes.map(({i,n})=><p key={i.id}>{i.name}　{f(cart[i.id]||0)}{jinHint(cart[i.id]||0,unit(i))} → {f(n)} {unit(i)}{jinHint(n,unit(i))} {rows.get(i.id)?.estimated?'（含估）':''}</p>)}</div>
  <button disabled={!changes.length} className="qoGold" onClick={()=>{
  const next={...cart};for(const {i,n} of changes)next[i.id]=n
  remember({before:cart,after:next});change(next);sheet.current?.close()
