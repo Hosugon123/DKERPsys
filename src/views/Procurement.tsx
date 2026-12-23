@@ -1,3 +1,4 @@
+import { viewportBottom } from '../lib/standaloneFrame';
 import {
   ShoppingBasket,
   Minus,
@@ -569,9 +570,7 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
   const [checkoutBarCompact, setCheckoutBarCompact] = useState(false);
   const syncCheckoutDock = useCallback(() => {
     const el = checkoutDockRef.current;
-    const vv = window.visualViewport;
-    const inset =
-      vv != null ? Math.max(0, window.innerHeight - vv.offsetTop - vv.height) : 0;
+    const inset = Math.max(0, window.innerHeight - viewportBottom());
     if (el) el.style.bottom = `${inset}px`;
 
     const mobile = window.matchMedia('(max-width:639px)').matches;
@@ -600,10 +599,6 @@ export default memo(function Procurement({ userRole }: { userRole: UserRole }) {
       document.removeEventListener('focusin', syncCheckoutDock);
       document.removeEventListener('focusout', syncCheckoutDock);
     };
-  }, [syncCheckoutDock]);
-
-  useEffect(() => {
-    syncCheckoutDock();
   }, [syncCheckoutDock]);
 
   const compactPayableHint =
