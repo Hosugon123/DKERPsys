@@ -77,6 +77,7 @@ import {
   type SupplyItem,
   type SupplyRetailView,
 } from '../lib/supplyCatalog';
+import { printHQ } from '../lib/hqReceipt';
 import { formatJinFromLiangQty, pieceUnitIsLiang } from '../lib/liangJinQty';
 import { computeLine, num, roundProcurementQty } from '../lib/stallMath';
 import { getSalesRecord, mergeSalesRecordWithCatalog } from '../lib/salesRecordStorage';
@@ -1427,20 +1428,26 @@ export function buildOpenStoreOrderSummaries(
 }
 
 function OpenStoreOrderSummaryPanel({
+  headquarters,
   summary,
   printSlips,
 }: {
   summary: OpenStoreOrderSummary;
+  headquarters: boolean;
   printSlips: OpenStoreOrderPrintSlip[];
 }) {
+  const totalSlip = { storeLabel: '未完成訂單總和', lines: summary.lines,
+    dateLabel: summary.dateLabel + ' · ' + summary.storeCount + ' 家店 / ' + summary.orderCount + ' 筆' };
   const handlePrint = (event: MouseEvent<HTMLButtonElement>) => {
     event.preventDefault();
     event.stopPropagation();
+    if (headquarters) return printHQ([totalSlip], fmtLineQty, () => openOpenStoreOrderSummaryPrint(summary));
     openOpenStoreOrderSummaryPrint(summary);
   };
   const handleBatchPrint = (event: MouseEvent<HTMLButtonElement>) => {
     event.preventDefault();
     event.stopPropagation();
+    if (headquarters) return printHQ([totalSlip, ...printSlips], fmtLineQty, () => openCombinedOpenStoreOrdersPrint(summary, printSlips));
     openCombinedOpenStoreOrdersPrint(summary, printSlips);
   };
 
@@ -2984,6 +2991,7 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
 
       {(query.trim()||period!=="不限日期"||activeWeekdays.length>0||storeLabelFilter!=="all"||statusFilter!=="所有訂單")&&<p className="text-xs text-zinc-400">篩選只套用至列表，待出貨總和與總成列印仍包含所有待出貨訂單。</p>}
       <OpenStoreOrderSummaryPanel
+        headquarters={isHeadquarters}
         summary={openStoreOrderSummary}
         printSlips={openStoreOrderPrintSlips}
       />
@@ -3209,13 +3217,10 @@ export default memo(function Orders({ userRole }: { userRole: UserRole }) {
                                   type="button"
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    openOrderPrintSlip(
-                                      order.franchisee,
-                                      printSlipLines,
-                                      raw
-                                        ? formatSlashYmdWithWeekdayFromYmd(effectiveOrderDateYmd(raw))
-                                        : undefined,
-                                    );
+                                    const dateLabel = raw ? formatSlashYmdWithWeekdayFromYmd(effectiveOrderDateYmd(raw)) : undefined;
+                                    const original = () => openOrderPrintSlip(order.franchisee, printSlipLines, dateLabel);
+                                    if (isHeadquarters) printHQ([{storeLabel: order.franchisee, lines: printSlipLines, dateLabel}], fmtLineQty, original);
+                                    else original();
                                   }}
                                   className="inline-flex min-h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-zinc-600/80 bg-zinc-950/70 px-2 text-sm font-semibold text-zinc-100 transition-colors hover:border-amber-500/60 hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-40"
                                 >
