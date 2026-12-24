@@ -1,3 +1,7 @@
+import PriceLab from "./PriceLab"
+import {readSession} from "../lib/authSession"
+import {SUPER_ADMIN_LOGIN_ID} from "../lib/authConstants"
+import {listSystemUsers} from "../lib/systemUsersStorage"
 import {getSalesRecordForStatistics} from '../lib/salesRecordStorage'
 import {resolveOrderStallStorageScopeId} from '../lib/scopedStallDateKey'
 import Sales from '../Sales'
@@ -1564,6 +1568,15 @@ export default function Dashboard({
     }
     return buildSalesDays(days,snapshots)
   }
+  const session=readSession()
+  const boss=isAdmin && session?.role==='admin' && session.loginId===SUPER_ADMIN_LOGIN_ID
+  const [simulate,setSimulate]=useState(false)
+  const shops=useMemo(()=>boss && simulate ? [
+    {id:'hq',name:'直營店',...collectSales(buildDirectStallEconomicsByYmd(effectiveOrders,HQ_STALL_VIEW),false)},
+    ...listSystemUsers().filter(u=>u.role==='franchisee' && u.status==='active').map(u=>({
+      id:u.id,name:u.storeLabel||u.name,...collectSales(buildFranchiseStallEconomicsByYmd(effectiveOrders,FRANCHISE_STALL_VIEW,u.id),false,u.id)
+    }))
+  ]:[],[boss,simulate,effectiveOrders,orderTick])
   const salesData=useMemo(()=>{
     if (!stallSalesBoardOpen || classic || !canUseSales) return null;
     return collectSales(stallSalesEconomicsByYmd,bossAllStoreSalesBoard,salesOwner)
@@ -1961,6 +1974,10 @@ export default function Dashboard({
         )}
       </div>
 
+      {boss && <section className="rounded-2xl border border-zinc-700 bg-zinc-900 p-4">
+        <button className="flex w-full justify-between font-bold text-amber-400 py-2" aria-expanded={simulate} onClick={()=>setSimulate(!simulate)}>定價模擬器 · 僅供試算<span>{simulate?'關閉 −':'展開 ＋'}</span></button>
+        {simulate && <PriceLab shops={shops}/>}
+      </section>}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {isAdmin && adminFinance ? (
           <div className="lg:col-span-3 rounded-2xl border border-zinc-800 bg-zinc-900 p-[1.15rem] sm:p-7">
