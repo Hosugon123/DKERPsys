@@ -1,3 +1,4 @@
+import {createPortal} from 'react-dom'
 import {Log as QtyLog} from '../QtyLog'
 import {dueRow} from '../lib/dues'
 import Dues from '../Dues'
@@ -1805,6 +1806,48 @@ const PickingOrderLineRow = memo(function PickingOrderLineRow({
   useEffect(() => {
     setDraftQty(previous => parsePickQty(previous) === line.qty ? previous : String(line.qty));
   }, [line.qty]);
+  const [pad, showPad] = useState(false);
+  const field = useRef<HTMLButtonElement>(null), keys = useRef<HTMLDivElement>(null);
+  const fresh = useRef(true);
+  function changeQty(value:string) {
+    if (!/^\d*\.?\d{0,3}$/.test(value) || disabled) return;
+    setDraftQty(value);
+    setPickingQtyInput(idx,value);
+  }
+  useLayoutEffect(()=>{
+    if(!pad)return;
+    const button=field.current!, keyboard=keys.current!;
+    const host=button.closest<HTMLElement>('.uio-touch-host');
+    function fit(){
+      if(!button.offsetWidth){showPad(false);return}
+      if(!host)return;
+      const top=Math.max(host.getBoundingClientRect().top,host.querySelector('[role=toolbar]')?.getBoundingClientRect().bottom??0)+6;
+      const bottom=keyboard.getBoundingClientRect().top-6;
+      const box=button.getBoundingClientRect();
+      if(box.bottom>bottom)host.scrollTop+=box.bottom-bottom;
+      else if(box.top<top)host.scrollTop+=box.top-top;
+    }
+    function outside(e:Event){
+      if(!button.contains(e.target as Node)&&!keyboard.contains(e.target as Node))showPad(false);
+    }
+    const observer=new ResizeObserver(fit);
+    observer.observe(keyboard);
+    observer.observe(button);
+    fit();
+    document.addEventListener('click',outside,true);
+    return ()=>{observer.disconnect();document.removeEventListener('click',outside,true)};
+  },[pad]);
+  useEffect(()=>{if(!pad)setDraftQty(String(line.qty))},[pad]);
+  function press(key:string){
+    if(key==='完成'){showPad(false);return}
+    if(key==='上項'||key==='下項'){
+      field.current?.closest('tbody')?.querySelectorAll<HTMLButtonElement>('.pickField')[idx+(key==='下項'?1:-1)]?.click();
+      return;
+    }
+    const raw=fresh.current?'':draftQty;
+    fresh.current=false;
+    changeQty(key==='退格'?draftQty.slice(0,-1):key==='清零'?'':key==='.'&&!raw?'0.':raw+key);
+  }
   return (
     <tr className="hover:bg-zinc-800/20">
       <td className="py-2.5 sm:py-3 px-3 sm:px-4 align-top">
@@ -1838,6 +1881,17 @@ const PickingOrderLineRow = memo(function PickingOrderLineRow({
             >
               <Minus size={24} />
             </button>
+            <button type="button" className="pickField" ref={field} disabled={disabled}
+              aria-label={line.name+' 叫貨數量 '+draftQty} aria-expanded={pad}
+              onClick={e=>{e.stopPropagation();fresh.current=true;showPad(true)}}>
+              {draftQty||'0'}
+            </button>
+            {pad&&createPortal(<div className="pickKeys" ref={keys} onClick={e=>e.stopPropagation()}>
+              <strong>{line.name}　{draftQty||'0'} {line.unit} <LiangJinQtyHint liangQty={line.qty} pieceUnit={line.unit}/></strong>
+              {['1','2','3','退格','4','5','6','清零','7','8','9','上項','.','0','完成','下項'].map(k=>
+                <button type="button" key={k} disabled={disabled||k==='上項'&&!idx||k==='下項'&&!field.current?.closest('tr')?.nextElementSibling}
+                  onClick={()=>press(k)}>{k}</button>)}
+            </div>,document.body)}
             <input
               type="text"
               inputMode="decimal"
@@ -1845,9 +1899,7 @@ const PickingOrderLineRow = memo(function PickingOrderLineRow({
               disabled={disabled}
               onChange={(e) => {
                 e.stopPropagation();
-                if (!/^\d*\.?\d{0,3}$/.test(e.target.value)) return;
-                setDraftQty(e.target.value);
-                setPickingQtyInput(idx, e.target.value);
+                changeQty(e.target.value);
               }}
               onBlur={() => setDraftQty(String(line.qty))}
               onClick={(e) => e.stopPropagation()}

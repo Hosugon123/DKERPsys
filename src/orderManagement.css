@@ -190,3 +190,15 @@ html.dk .orderWorkspace>details summary h3{font-size:16px}
 .dk :is(.receiveRow label>span,.verify td,.srLine span,.manualRow button) small:not(:empty){display:block;line-height:1.3;font-size:13px;white-space:normal;overflow-wrap:anywhere}
 .dk .verify td:has(small:not(:empty)){min-width:90px}
 .dk .thumbValue strong,.dk .thumbLine b,.dk .srLine span{overflow-wrap:anywhere;white-space:normal}
+.dk .orderQtyEdit .pickField{display:none}
+@media(max-width:767px){
+ .dk .orderQtyEdit input,.dk:has(.pickKeys) .dk-shell .rail{display:none!important}
+ .dk .orderQtyEdit .pickField{display:block;flex:1;min-width:0;font-size:18px;font-weight:800;background:var(--card);border:1px solid var(--edge)}
+ .dk .pickField[aria-expanded=true]{outline:2px solid var(--a);background:var(--warm)}
+ .dk .uio-touch-host:has(.pickField[aria-expanded=true]){padding-bottom:calc(5 * clamp(36px,6dvh,52px) + 48px + env(safe-area-inset-bottom))!important}
+ .dk .pickKeys{position:fixed;inset:auto 0 0;z-index:32;background:var(--card);color:var(--fg);box-shadow:0 -3px 14px #0002;padding:6px 8px calc(6px + env(safe-area-inset-bottom));display:grid;grid-template-columns:repeat(4,1fr);gap:5px;grid-auto-rows:clamp(36px,6dvh,52px);touch-action:manipulation}
+ .dk .pickKeys strong{grid-column:1/-1;align-self:center;text-align:center}
+ .dk .pickKeys button{background:var(--in);border-radius:10px;font-size:18px;font-weight:700}
+ .dk .pickKeys button:nth-last-child(-n+2){background:var(--warm);color:var(--a)}
+ .dk .pickKeys button:disabled{opacity:.4}
+}
